@@ -11,13 +11,63 @@
       "title": "Internet *bez reklam i śledzenia*",
       "lead": "Szybka przeglądarka z blokowaniem reklam, kontenerami kart, własnym menedżerem haseł i stroną startową, którą układasz po swojemu.",
       "shots": [
-        { "src": "../screenshots/android/01-strona.png", "caption": "Przeglądanie" },
-        { "src": "../screenshots/android/02-karty.png", "caption": "Karty" },
-        { "src": "../screenshots/android/03-menu.png", "caption": "Szybkie menu" },
-        { "src": "../screenshots/android/04-prywatnosc.png", "caption": "Prywatność" }
+        {
+          "src": "../screenshots/android/01-strona.png",
+          "caption": "Przeglądanie"
+        },
+        {
+          "src": "../screenshots/android/02-karty.png",
+          "caption": "Karty"
+        },
+        {
+          "src": "../screenshots/android/03-menu.png",
+          "caption": "Szybkie menu"
+        },
+        {
+          "src": "../screenshots/android/04-prywatnosc.png",
+          "caption": "Prywatność"
+        }
       ],
-      "features": ["blokowanie reklam", "kontenery kart", "hasła z odciskiem palca", "znikające banery cookies", "tryb czytania", "czytanie na głos"],
-      "meta": "Android 8 lub nowszy"
+      "features": [
+        "blokowanie reklam",
+        "kontenery kart",
+        "hasła z odciskiem palca",
+        "znikające banery cookies",
+        "tryb czytania",
+        "czytanie na głos"
+      ],
+      "meta": "Android 8 lub nowszy",
+      "en": {
+        "file": "android-en.png",
+        "title": "The web *without ads or tracking*",
+        "lead": "A fast browser with ad blocking, tab containers, its own password manager and a start page you arrange your way.",
+        "features": [
+          "ad blocking",
+          "tab containers",
+          "passwords with fingerprint",
+          "cookie banners gone",
+          "reader mode",
+          "read aloud"
+        ],
+        "meta": "Android 8 or newer",
+        "shots": [
+          {
+            "caption": "Browsing"
+          },
+          {
+            "caption": "Tabs"
+          },
+          {
+            "caption": "Quick menu"
+          },
+          {
+            "caption": "Privacy"
+          }
+        ]
+      }
     }
-  ]
+  ],
+  "en": {
+    "label": "web browser"
+  }
 }
