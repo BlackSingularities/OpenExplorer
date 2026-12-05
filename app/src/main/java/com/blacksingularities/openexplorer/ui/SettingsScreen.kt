@@ -218,6 +218,17 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Box(
+                    Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xFF0070BA).copy(alpha = 0.16f))
+                        .clickable { state.newTab("https://paypal.me/AdamRedzikowski"); onBack() }.padding(16.dp),
+                ) {
+                    Column {
+                        Text(stringResource(R.string.settings_about_paypal), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.settings_about_paypal_hint), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Box(Modifier.height(24.dp))
             }
             "home" -> {
@@ -619,6 +630,10 @@ fun SettingsScreen(
                 }
                 ClickRow(stringResource(R.string.settings_about_coffee), stringResource(R.string.settings_about_coffee_hint)) {
                     state.newTab("https://buycoffee.to/adamredzikowski")
+                    onBack()
+                }
+                ClickRow(stringResource(R.string.settings_about_paypal), stringResource(R.string.settings_about_paypal_hint)) {
+                    state.newTab("https://paypal.me/AdamRedzikowski")
                     onBack()
                 }
                 ClickRow(stringResource(R.string.settings_reset_all)) { s.resetAll(); state.applySettingsToAll(); state.snack(ctx.getString(R.string.settings_reset_done)) }

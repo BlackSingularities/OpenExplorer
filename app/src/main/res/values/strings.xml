@@ -463,6 +463,8 @@
     <string name="settings_about_author">Pomysł i wykonanie: Adam Rędzikowski · redzikowski.com</string>
     <string name="settings_about_coffee">☕ Postaw kawę</string>
     <string name="settings_about_coffee_hint">Wesprzyj rozwój na buycoffee.to</string>
+    <string name="settings_about_paypal">PayPal</string>
+    <string name="settings_about_paypal_hint">Wesprzyj rozwój przez PayPal</string>
     <string name="settings_reset_all">Przywróć ustawienia domyślne</string>
     <string name="settings_reset_tiles_title">Przywrócić domyślne kafelki?</string>
     <string name="settings_reset_tiles_text">Twoje kafelki zostaną zastąpione zestawem domyślnym.</string>

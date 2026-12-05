@@ -439,6 +439,8 @@
     <string name="settings_about_author">Idea and development: Adam Rędzikowski · redzikowski.com</string>
     <string name="settings_about_coffee">☕ Buy me a coffee</string>
     <string name="settings_about_coffee_hint">Support development on buycoffee.to</string>
+    <string name="settings_about_paypal">PayPal</string>
+    <string name="settings_about_paypal_hint">Support development via PayPal</string>
     <string name="settings_reset_all">Restore default settings</string>
     <string name="settings_reset_tiles_title">Restore default tiles?</string>
     <string name="settings_reset_tiles_text">Your tiles will be replaced with the default set.</string>
