@@ -39,6 +39,22 @@ class HistoryTest {
     private suspend fun all(query: String = "") = dao.search(likeContains(query), Int.MAX_VALUE).first()
 
     @Test
+    fun deletesOnlySinceGivenTime() = runBlocking {
+        dao.insertAll(listOf(HistoryEntry(url = "https://a.pl/1", title = "", time = 10), HistoryEntry(url = "https://b.pl/", title = "", time = 20), HistoryEntry(url = "https://b.pl/2", title = "", time = 30)))
+        assertEquals(listOf("https://b.pl/2"), dao.hostsSince(20).map { it.url })
+        dao.deleteSince(20)
+        assertEquals(listOf("https://a.pl/1"), all().map { it.url })
+    }
+
+    @Test
+    fun backupAddsOnlyMissingEntries() = runBlocking {
+        val a = HistoryEntry(url = "https://a.pl/", title = "A", time = 10)
+        dao.insert(a)
+        assertEquals(1, dao.importBackup(listOf(a, HistoryEntry(url = "https://b.pl/", title = "B", time = 5))))
+        assertEquals(listOf("https://a.pl/", "https://b.pl/"), all().map { it.url })
+    }
+
+    @Test
     fun parsesLegacyJson() {
         val json = """[
             {"url": "https://a.pl/", "title": "A", "time": 30},

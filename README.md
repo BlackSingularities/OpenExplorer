@@ -35,7 +35,7 @@ Szybka, minimalistyczna i rozbudowana przeglądarka internetowa na Androida (8.0
 - Gotowe układy (Same loga, Kafelki, Gęsta siatka, Zen) i podgląd na żywo w ustawieniach.
 
 **Przeglądanie**
-- Karty z miniaturami, karty incognito w osobnym profilu WebView (osobne ciasteczka i pamięć), przywracanie sesji.
+- Karty z miniaturami, wyszukiwaniem, przypinaniem i grupami; karty incognito w osobnym profilu WebView (osobne ciasteczka i pamięć) z opcjonalną blokadą odciskiem palca; przywracanie sesji razem z „Wstecz”.
 - Kontenery kart (np. „Praca”, „Prywatne”) – osobne profile WebView z własnymi ciasteczkami i danymi stron; wybór na liście kart i w menu linku (na WebView z obsługą wielu profili).
 - Pasek adresu z podpowiedziami wyszukiwarki, historii i zakładek; pozycja na górze lub na dole, płynne chowanie razem z przewijaną stroną, dopisywanie adresów podczas pisania, link ze schowka, przycisk „do góry”.
 - 7 wyszukiwarek i własna, przeciągnij by odświeżyć, wersja desktop, tryb czytania, tłumaczenie strony, wyszukiwanie na stronie, źródło strony, drukowanie / zapis do PDF, skrót strony na ekranie głównym, udostępnianie.
@@ -48,7 +48,7 @@ Szybka, minimalistyczna i rozbudowana przeglądarka internetowa na Androida (8.0
 
 **Prywatność i bezpieczeństwo**
 - Blokowanie reklam i śledzenia (lista wbudowana i pełna lista StevenBlack do pobrania).
-- Tylko HTTPS, DNT/GPC, bezpieczne przeglądanie, ostrzeżenia o certyfikatach, blokada wyskakujących okien i ciasteczek stron trzecich, czyszczenie danych.
+- Tylko HTTPS, DNT/GPC, bezpieczne przeglądanie, ostrzeżenia o certyfikatach, blokada wyskakujących okien i ciasteczek stron trzecich, uprawnienia dla każdej strony, czyszczenie danych z zakresem czasu.
 
 **Wygląd**: kompaktowy, czarno-biały interfejs jak w OpenPDF (albo akcent / Material You), AMOLED, pasek adresu na górze lub dole, pasek nawigacji, gest zmiany kart.
 
@@ -60,7 +60,7 @@ Szybka, minimalistyczna i rozbudowana przeglądarka internetowa na Androida (8.0
 
 **Tablety**: na szerokich ekranach przyciski nawigacji w górnym pasku, listy w czytelnej kolumnie.
 
-**Inne**: zakładki, historia z wyszukiwaniem, kopia zapasowa (JSON), domyślna przeglądarka, automatyczne aktualizacje.
+**Inne**: zakładki z folderami oraz importem i eksportem HTML, historia z wyszukiwaniem, kopia zapasowa (zwykła, pełna szyfrowana hasłem i automatyczna), domyślna przeglądarka, automatyczne aktualizacje.
 
 ## Wydania i aktualizacje
 

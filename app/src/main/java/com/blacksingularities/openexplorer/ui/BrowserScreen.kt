@@ -72,6 +72,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -100,7 +101,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -117,6 +122,8 @@ import com.blacksingularities.openexplorer.browser.BrowserDialog
 import com.blacksingularities.openexplorer.browser.BrowserState
 import com.blacksingularities.openexplorer.browser.Omnibox
 import com.blacksingularities.openexplorer.browser.Tab
+import com.blacksingularities.openexplorer.browser.UrlPolicy
+import com.blacksingularities.openexplorer.data.Domains
 import com.blacksingularities.openexplorer.data.HistoryEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -179,19 +186,21 @@ fun BrowserScreen(
             Box(Modifier.statusBarsPadding())
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 // WebView karty (zostaje w drzewie także pod stroną startową, by zachować stan strony).
-                if (tab.webView != null || !tab.showHome) {
+                if (tab.webView != null || tab.savedState != null || !tab.showHome) {
                     Box(
                         Modifier.fillMaxSize().then(
                             if (overlay) Modifier.graphicsLayer { translationY = if (bottom) 0f else barPx - state.barShift }
                             else Modifier.padding(top = topPad, bottom = bottomPad),
                         ),
                     ) {
-                        key(tab.id, tab.generation) {
+                        if (tab.crashed) CrashedPage(tab.host) { state.retryCrashed(tab) }
+                        else key(tab.id, tab.generation) {
                             AndroidView(
                                 factory = { state.containerFor(tab).also { (it.parent as? ViewGroup)?.removeView(it) } },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                        tab.error?.let { if (!tab.crashed) ErrorPage(state, tab, it) }
                     }
                 }
                 if (tab.showHome) {
@@ -500,6 +509,7 @@ private fun AddressField(
         } else {
             val statusIcon = when {
                 tab.showHome -> Icons.Rounded.Search
+                tab.certError -> Icons.Rounded.Warning
                 tab.incognito -> Icons.Rounded.VisibilityOff
                 tab.secure -> Icons.Rounded.Lock
                 tab.url.startsWith("http://") -> Icons.Rounded.Warning
@@ -507,7 +517,7 @@ private fun AddressField(
             }
             RoundIcon(
                 statusIcon, stringResource(R.string.browser_site_info), size = dims.field - 6.dp, iconSize = 16.dp,
-                tint = if (tab.url.startsWith("http://") && !tab.showHome) colors.error else colors.onSurfaceVariant,
+                tint = if ((tab.certError || tab.url.startsWith("http://")) && !tab.showHome) colors.error else colors.onSurfaceVariant,
             ) {
                 if (tab.showHome) setEditing(true) else state.dialog = BrowserDialog.SiteInfo(tab)
             }
@@ -539,9 +549,11 @@ private fun AddressField(
                     Box(Modifier.padding(start = 2.dp, end = 4.dp).size(8.dp).clip(CircleShape).background(Color(c.color)))
                 }
                 Text(
-                    if (tab.showHome) stringResource(R.string.home_search_hint) else tab.host.ifEmpty { tab.url },
+                    if (tab.showHome) AnnotatedString(stringResource(R.string.home_search_hint))
+                    else addressLabel(tab.host.ifEmpty { tab.url }, colors.onSurfaceVariant),
                     color = if (tab.showHome) colors.onSurfaceVariant else colors.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    // Za długa domena traci początek, nie koniec: to koniec mówi, czyja jest strona.
+                    maxLines = 1, overflow = if (tab.showHome || tab.host.isEmpty()) TextOverflow.Ellipsis else TextOverflow.StartEllipsis,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f).padding(start = 2.dp),
                 )
@@ -559,6 +571,16 @@ private fun AddressField(
                 ) { state.reload() }
             }
         }
+    }
+}
+
+/** Domena strony z przygaszonymi subdomenami: w „paypal.com.zla.pl” wyróżnione zostaje „zla.pl”. */
+private fun addressLabel(host: String, dim: Color): AnnotatedString {
+    val base = Domains.base(host)
+    if (base.length >= host.length || !host.endsWith(base)) return AnnotatedString(host)
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = dim)) { append(host.removeSuffix(base)) }
+        append(base)
     }
 }
 
@@ -595,6 +617,8 @@ private fun SuggestionsPanel(state: BrowserState, tab: Tab, bottom: Boolean, onP
     LaunchedEffect(query) {
         remote = emptyList()
         if (query.isBlank() || !state.settings.searchSuggestions || tab.incognito || query.startsWith("!")) return@LaunchedEffect
+        // Adres (np. bieżącej strony po dotknięciu paska) może zawierać tokeny – nie wychodzi do wyszukiwarki.
+        if (query == tab.url || UrlPolicy.looksLikeAddress(query)) return@LaunchedEffect
         delay(160)
         remote = fetchSuggestions(query, state.settings.searchEngine)
     }
@@ -635,7 +659,7 @@ private fun SuggestionsPanel(state: BrowserState, tab: Tab, bottom: Boolean, onP
                 ) {
                     when {
                         s.kind == 4 -> Icon(Icons.Rounded.ContentPaste, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        s.url != null -> SiteLogo(s.url, s.text, 0L, "auto", "", "small", false, Modifier.size(20.dp), RoundedCornerShape(5.dp))
+                        s.url != null -> SiteLogo(s.url, s.text, 0L, "auto", "", "local", false, Modifier.size(20.dp), RoundedCornerShape(5.dp))
                         else -> Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -712,6 +736,24 @@ fun Favicon(tab: Tab, size: Int = 18) {
     } else if (tab.showHome || tab.url.isEmpty()) {
         Icon(if (tab.incognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Home, null, Modifier.size(size.dp))
     } else {
-        SiteLogo(tab.url, tab.title, 0L, "auto", "", "small", false, Modifier.size(size.dp), RoundedCornerShape(4.dp))
+        SiteLogo(tab.url, tab.title, 0L, "auto", "", "local", false, Modifier.size(size.dp), RoundedCornerShape(4.dp))
+    }
+}
+
+/** Zamiast strony, która dwa razy z rzędu zatrzymała przeglądarkę. */
+@Composable
+private fun CrashedPage(host: String, onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Rounded.Warning, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.crashed_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.crashed_text, host), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Button(onClick = onRetry) { Text(stringResource(R.string.download_retry)) }
     }
 }

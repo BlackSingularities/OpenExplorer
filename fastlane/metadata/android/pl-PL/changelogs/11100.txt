@@ -1,0 +1,8 @@
+• Uprawnienia stron z listą i cofaniem.
+• Foldery zakładek, import i eksport HTML.
+• Pełna kopia zaszyfrowana hasłem, także automatyczna.
+• Karty: szukanie, przypinanie, grupy, zaznaczanie wielu.
+• Blokada kart incognito odciskiem palca.
+• „Wstecz” działa po ponownym uruchomieniu.
+• Czytelne ekrany błędów, czyszczenie danych z zakresem czasu.
+• Dużo poprawek bezpieczeństwa i stabilności.

@@ -57,13 +57,24 @@ fun mergeContainers(current: List<Container>, imported: List<Container>): List<C
 /** Sesja kart: [active] – indeks aktywnej karty. Kontener zapisywany tylko, gdy karta go ma. */
 fun sessionToJson(tabs: List<SavedTab>, active: Int): JSONArray =
     JSONArray().put(active).put(JSONArray(tabs.map { t ->
-        JSONObject().put("url", t.url).put("title", t.title).also { if (t.container.isNotEmpty()) it.put("container", t.container) }
+        JSONObject().put("url", t.url).put("title", t.title).also {
+            if (t.container.isNotEmpty()) it.put("container", t.container)
+            if (t.pinned) it.put("pinned", true)
+            if (t.group.isNotEmpty()) it.put("group", t.group)
+            if (t.usedAt > 0) it.put("used", t.usedAt)
+            if (t.key.isNotEmpty()) it.put("key", t.key)
+        }
     }))
 
 fun sessionFromJson(a: JSONArray): Pair<List<SavedTab>, Int> = try {
     val list = a.getJSONArray(1)
     val tabs = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
-        .map { SavedTab(it.optString("url"), it.optString("title"), it.optString("container")) }
+        .map {
+            SavedTab(
+                it.optString("url"), it.optString("title"), it.optString("container"),
+                it.optBoolean("pinned"), it.optString("group"), it.optLong("used"), it.optString("key"),
+            )
+        }
     tabs to a.getInt(0)
 } catch (_: Exception) {
     emptyList<SavedTab>() to 0

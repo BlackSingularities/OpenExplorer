@@ -26,6 +26,11 @@ class Downloads(
     private val main = Handler(Looper.getMainLooper())
     val engine = (host.activity.application as com.blacksingularities.openexplorer.OpenExplorerApp).downloadEngine
 
+    /** Pliki `blob:` i `data:` tworzone przez strony. */
+    val pageFiles = PageFiles(browser, engine)
+
+    private fun isPageFile(url: String) = url.startsWith("blob:", ignoreCase = true) || url.startsWith("data:", ignoreCase = true)
+
     init {
         // Ciasteczka z profilu karty (incognito i kontenery mają własne) – czytane w chwili startu lub wznowienia.
         engine.cookieSource = { url, profile -> browser.cookiesOf(profile)?.getCookie(url) }
@@ -50,18 +55,24 @@ class Downloads(
 
     /** Strona zaczęła pobieranie (DownloadListener WebView). */
     fun onDownload(tab: Tab, url: String, ua: String, disposition: String?, mime: String?, length: Long) {
-        if (url.startsWith("blob:") || url.startsWith("data:")) {
-            host.toast(browser.str(R.string.download_unsupported))
-            return
-        }
-        val name = URLUtil.guessFileName(url, disposition, mime)
-        val request = BrowserDialog.Download(url, name, mime, length, ua, tab.incognito, browser.profileOf(tab), referer = tab.url.takeIf { it.startsWith("http") })
-        if (settings.askDownload) browser.dialog = request else start(request)
+        val name = if (isPageFile(url)) pageFiles.nameFor(url, mime) else URLUtil.guessFileName(url, disposition, mime)
+        // Pusta karta otwarta przez stronę: plik blob: należy do strony, która ją otworzyła.
+        val source = if (tab.webView?.url == null) browser.tabs.firstOrNull { it.id == tab.parentId } ?: tab else tab
+        val request = BrowserDialog.Download(url, name, mime, length, ua, tab.incognito, browser.profileOf(tab), referer = tab.url.takeIf { it.startsWith("http") }, tab = source)
+        if (settings.askDownload) browser.askDownload(tab, request) else start(request)
         // Karta otwarta tylko po to, by pobrać plik, zostaje pusta – zamknij ją.
         if (tab.webView?.url == null && tab.parentId != null) main.post { browser.close(tab.id) }
     }
 
+    /** Usuwa listę zakończonych i nieudanych pobrań. Pobrane pliki zostają na telefonie. */
+    fun clearList() {
+        engine.clearFinished()
+        engine.tasks.filter { it.status == DownloadStatus.FAILED }.forEach { engine.remove(it) }
+        store.clearDownloads()
+    }
+
     fun start(d: BrowserDialog.Download, fileName: String = d.fileName) {
+        if (isPageFile(d.url)) return pageFiles.start(d, fileName)
         if (DownloadEngine.supported) {
             engine.enqueue(d.url, fileName, d.mimeType, d.userAgent, d.referer, d.profile, d.incognito)
             browser.snack(browser.str(R.string.download_started, fileName), browser.str(R.string.download_show)) { host.showScreen("downloads") }
@@ -89,7 +100,7 @@ class Downloads(
 
     /** Pobranie obrazka lub linku z menu kontekstowego. */
     fun download(url: String, incognito: Boolean, profile: String? = null) {
-        val name = URLUtil.guessFileName(url, null, null)
-        start(BrowserDialog.Download(url, name, null, -1, browser.defaultUa, incognito, profile))
+        val name = if (isPageFile(url)) pageFiles.nameFor(url, null) else URLUtil.guessFileName(url, null, null)
+        start(BrowserDialog.Download(url, name, null, -1, browser.defaultUa, incognito, profile, tab = browser.current))
     }
 }

@@ -56,7 +56,7 @@
 <header class="wrap">
   <a class="back" href="./"><img src="icon.png" alt="">OpenExplorer</a>
   <h1>Polityka prywatności</h1>
-  <p class="meta">Obowiązuje od 7 listopada 2026 r.</p>
+  <p class="meta">Obowiązuje od 30 grudnia 2026 r.</p>
   <nav class="lang" aria-label="Język"><a href="#pl" lang="pl">Polski</a><a href="#en" lang="en">English</a></nav>
 </header>
 
@@ -65,7 +65,7 @@
 <article id="pl" lang="pl">
   <div class="summary">
     <ul>
-      <li>OpenExplorer nie ma kont użytkowników, reklam ani analityki. Nie dostajemy żadnych danych o Tobie ani o tym, co przeglądasz.</li>
+      <li>OpenExplorer nie ma kont użytkowników, reklam ani analityki. Nie dostajemy danych o tym, co przeglądasz. Zgłoszenie lub raport awarii trafia do nas tylko, gdy sam go wyślesz.</li>
       <li>Historia, zakładki, hasła i ustawienia zostają na Twoim telefonie.</li>
       <li>Aplikacja łączy się z serwerami innych firm tylko w opisanych niżej przypadkach. Większość z nich możesz wyłączyć w ustawieniach.</li>
     </ul>
@@ -78,15 +78,16 @@
     <h2>Dane przechowywane na telefonie</h2>
     <p>Te dane są zapisywane wyłącznie w prywatnej pamięci aplikacji. Nie trafiają na nasze serwery:</p>
     <ul>
-      <li><strong>Historia przeglądania</strong> (najwyżej 5000 ostatnich wpisów), <strong>zakładki</strong>, kafelki strony startowej i otwarte karty.</li>
-      <li><strong>Hasła</strong> zapisane we wbudowanym menedżerze haseł. Są szyfrowane algorytmem AES-256 kluczem z Android Keystore, który nie opuszcza telefonu. Do ich odczytu potrzebna jest blokada ekranu (odcisk palca, twarz albo PIN).</li>
-      <li><strong>Ustawienia</strong>, wyjątki dla stron (np. własny CSS lub skrypt), lista pobranych plików i strony zapisane do czytania offline.</li>
+      <li><strong>Historia przeglądania</strong> (najwyżej 5000 ostatnich wpisów), <strong>zakładki</strong>, kafelki strony startowej i otwarte karty razem z ich listą „wstecz”.</li>
+      <li><strong>Hasła</strong> zapisane we wbudowanym menedżerze haseł. Są szyfrowane algorytmem AES-256 kluczem z Android Keystore, który nie opuszcza telefonu. Ekran z zapisanymi hasłami otwiera się po odblokowaniu odciskiem palca, twarzą albo PIN-em. Uzupełnianie haseł na stronach wymaga tego tylko po włączeniu tej opcji w ustawieniach.</li>
+      <li><strong>Ustawienia</strong>, wyjątki dla stron (np. własny CSS lub skrypt), decyzje o uprawnieniach stron, lista pobranych plików i strony zapisane do czytania offline.</li>
       <li><strong>Ciasteczka i dane stron</strong> przechowywane przez systemowy WebView, osobno dla zwykłych kart, każdego kontenera i trybu incognito.</li>
     </ul>
     <p>Karty incognito nie zapisują historii, a ich ciasteczka i dane stron są usuwane po zamknięciu kart. Wszystkie dane możesz usunąć w <em>Ustawienia → Prywatność</em> albo odinstalowując aplikację.</p>
 
     <h3>Kopie zapasowe</h3>
-    <p>Jeśli masz włączoną kopię zapasową Androida, system może przenieść ustawienia, zakładki i historię do Twojego konta Google albo na nowy telefon. Pliku z hasłami nigdy nie ma w takiej kopii. Kopia ręczna (<em>Ustawienia → Kopia zapasowa</em>) to plik JSON, który zapisujesz tam, gdzie chcesz.</p>
+    <p>Jeśli masz włączoną kopię zapasową Androida, system może przenieść ustawienia, zakładki, kafelki (z własnymi logo i tapetą) i nazwy kontenerów do Twojego konta Google albo na nowy telefon. Historii, otwartych kart, ciasteczek i haseł nigdy nie ma w takiej kopii (od wersji 1.11.0).</p>
+    <p>Kopie z <em>Ustawienia → Kopia zapasowa</em> zapisujesz tam, gdzie chcesz. Zwykła kopia to nieszyfrowany plik z ustawieniami, kafelkami i zakładkami. Pełna kopia zawiera też historię i zapisane hasła, ale jest zaszyfrowana (AES-256) hasłem, które ustalasz. Kopia automatyczna to taka sama zaszyfrowana kopia zapisywana codziennie w wybranym folderze, dopóki jej nie wyłączysz. Jeśli ten folder synchronizuje się z chmurą, zaszyfrowany plik trafi także tam. Hasła do kopii aplikacja nie zapisuje.</p>
 
     <h3>Pobrane pliki</h3>
     <p>Pobrane pliki trafiają do folderu „Pobrane” na telefonie. Aplikacja pobiera je bezpośrednio ze strony, z której pochodzą, razem z ciasteczkami tej strony, żeby działało pobieranie wymagające zalogowania.</p>
@@ -100,27 +101,29 @@
         <thead><tr><th>Kiedy</th><th>Dokąd</th><th>Co jest wysyłane</th></tr></thead>
         <tbody>
           <tr><td>Wyszukiwanie</td><td>Wybrana wyszukiwarka (np. Google, DuckDuckGo, Bing, Brave, Startpage, Qwant, Ecosia albo własna)</td><td>Wpisane zapytanie</td></tr>
-          <tr><td>Podpowiedzi podczas pisania (można wyłączyć)</td><td><code>suggestqueries.google.com</code> albo <code>duckduckgo.com</code></td><td>Tekst wpisywany w pasku adresu</td></tr>
-          <tr><td>Logo kafelków na stronie startowej</td><td>Sama strona, <code>www.google.com/s2/favicons</code>, <code>icons.duckduckgo.com</code></td><td>Nazwa domeny kafelka</td></tr>
+          <tr><td>Podpowiedzi podczas pisania (można wyłączyć)</td><td><code>suggestqueries.google.com</code> albo <code>duckduckgo.com</code></td><td>Tekst wpisywany w pasku adresu, z pominięciem adresów stron</td></tr>
+          <tr><td>Logo kafelków na stronie startowej</td><td>Sama strona, <code>www.google.com/s2/favicons</code>, <code>icons.duckduckgo.com</code></td><td>Nazwa domeny kafelka. Ikony w historii, zakładkach, kartach i hasłach pochodzą tylko z odwiedzonych stron i są zapisane na telefonie.</td></tr>
           <tr><td>Bezpieczne przeglądanie (można wyłączyć)</td><td>Google Safe Browsing w systemowym WebView</td><td>Skróty adresów sprawdzanych stron</td></tr>
-          <tr><td>Aktualizacja list blokowania reklam</td><td><code>raw.githubusercontent.com</code> (StevenBlack), <code>easylist.to</code></td><td>Tylko zapytanie o plik listy</td></tr>
+          <tr><td>Aktualizacja list blokowania reklam</td><td><code>raw.githubusercontent.com</code> (StevenBlack, MajkiIT), <code>easylist.to</code></td><td>Tylko zapytanie o plik listy</td></tr>
           <tr><td>Sprawdzanie aktualizacji (tylko wersja spoza sklepu; można wyłączyć)</td><td><code>redzikowski.com</code></td><td>Zapytanie o najnowszą wersję. Bez identyfikatorów urządzenia.</td></tr>
+          <tr><td>Zgłoszenie błędu lub sugestii, gdy je wyślesz</td><td><code>redzikowski.com</code></td><td>Treść, opcjonalny e-mail, wersja aplikacji i język; gdy zostawisz zaznaczoną tę opcję, także model telefonu, wersja Androida, pamięć, procesor i ekran</td></tr>
+          <tr><td>Raport awarii, gdy zgodzisz się go wysłać</td><td><code>redzikowski.com</code></td><td>Opis techniczny błędu, godzina awarii, opcjonalny komentarz i e-mail, wersja aplikacji, język oraz dane telefonu jak wyżej</td></tr>
           <tr><td>Tłumaczenie strony, gdy go użyjesz</td><td><code>translate.google.com</code></td><td>Adres tłumaczonej strony</td></tr>
           <tr><td>Wersja archiwalna, gdy jej użyjesz</td><td><code>web.archive.org</code></td><td>Adres strony</td></tr>
           <tr><td>Wyszukiwanie głosowe z widżetu</td><td>Usługa rozpoznawania mowy w Twoim telefonie</td><td>Nagranie wypowiedzi (przetwarza je dostawca tej usługi)</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="muted">Statystyki użycia systemowego WebView są wyłączone. Aplikacja domyślnie wysyła stronom nagłówki „Do Not Track” i „Global Privacy Control” (można to wyłączyć).</p>
+    <p class="muted">Statystyki użycia systemowego WebView są wyłączone. Aplikacja domyślnie przekazuje stronom sygnały „Do Not Track” i „Global Privacy Control” (można to wyłączyć). Skrypty stron widzą je zawsze, a w nagłówkach trafiają tylko przy pierwszym otwarciu adresu, bo systemowy WebView nie dodaje ich do klikniętych linków.</p>
   </section>
 
   <section>
     <h2>Uprawnienia</h2>
     <ul>
-      <li><strong>Kamera, mikrofon, lokalizacja</strong>: tylko gdy strona o nie poprosi i się zgodzisz. Dane trafiają do tej strony, a aplikacja ich nie zapisuje.</li>
+      <li><strong>Kamera, mikrofon, lokalizacja</strong>: tylko gdy strona o nie poprosi i się zgodzisz. Dane trafiają do tej strony, a aplikacja ich nie zapisuje. Zapamiętaną zgodę cofniesz w ustawieniach prywatności.</li>
       <li><strong>Powiadomienia</strong>: postęp pobierania, pobrane pliki i dostępne aktualizacje.</li>
       <li><strong>Usługa na pierwszym planie</strong>: żeby pobieranie trwało, gdy aplikacja jest w tle.</li>
-      <li><strong>Biometria</strong>: do odblokowania haseł. Weryfikację wykonuje system, a aplikacja nie ma dostępu do odcisku palca ani zdjęcia twarzy.</li>
+      <li><strong>Biometria</strong>: do odblokowania haseł i kart incognito. Weryfikację wykonuje system, a aplikacja nie ma dostępu do odcisku palca ani zdjęcia twarzy.</li>
       <li><strong>Instalowanie aplikacji</strong>: tylko w wersji spoza sklepu, do instalowania aktualizacji OpenExplorer.</li>
     </ul>
   </section>
@@ -130,7 +133,7 @@
     <p>Aplikacja nie jest kierowana do dzieci poniżej 13 lat i nie zbiera świadomie danych o dzieciach.</p>
 
     <h2>Twoje prawa</h2>
-    <p>Wszystkie dane są na Twoim telefonie i masz nad nimi pełną kontrolę: możesz je przejrzeć, wyeksportować i usunąć w aplikacji. Nie przechowujemy Twoich danych, więc nie mamy czego udostępnić ani usunąć na Twoją prośbę. Chętnie jednak odpowiemy na pytania.</p>
+    <p>Wszystkie dane są na Twoim telefonie i masz nad nimi pełną kontrolę: możesz je przejrzeć, wyeksportować i usunąć w aplikacji. Na naszym serwerze mogą być tylko zgłoszenia i raporty awarii, które sam wysłałeś. Aby je usunąć albo otrzymać ich kopię, napisz na podany wyżej adres.</p>
 
     <h2>Zmiany</h2>
     <p>Jeśli zmieni się sposób przetwarzania danych, zaktualizujemy tę stronę i datę na górze.</p>
@@ -141,10 +144,10 @@
 
 <article id="en" lang="en">
   <h1 style="margin-top:40px">Privacy policy</h1>
-  <p class="meta">Effective 7 November 2026.</p>
+  <p class="meta">Effective 30 December 2026.</p>
   <div class="summary" style="margin-top:20px">
     <ul>
-      <li>OpenExplorer has no user accounts, ads or analytics. We receive no data about you or what you browse.</li>
+      <li>OpenExplorer has no user accounts, ads or analytics. We receive no data about what you browse. Feedback or a crash report reaches us only if you send it yourself.</li>
       <li>History, bookmarks, passwords and settings stay on your phone.</li>
       <li>The app contacts third-party servers only in the cases listed below. You can turn most of them off in settings.</li>
     </ul>
@@ -157,15 +160,16 @@
     <h2>Data stored on your phone</h2>
     <p>This data is stored only in the app's private storage and is never sent to our servers:</p>
     <ul>
-      <li><strong>Browsing history</strong> (up to the latest 5,000 entries), <strong>bookmarks</strong>, start page tiles and open tabs.</li>
-      <li><strong>Passwords</strong> saved in the built-in password manager. They are encrypted with AES-256 using a key from the Android Keystore that never leaves the phone. Reading them requires your screen lock (fingerprint, face or PIN).</li>
-      <li><strong>Settings</strong>, per-site exceptions (such as custom CSS or scripts), the downloads list and pages saved for offline reading.</li>
+      <li><strong>Browsing history</strong> (up to the latest 5,000 entries), <strong>bookmarks</strong>, start page tiles and open tabs with their back history.</li>
+      <li><strong>Passwords</strong> saved in the built-in password manager. They are encrypted with AES-256 using a key from the Android Keystore that never leaves the phone. The saved passwords screen opens after you unlock it with your fingerprint, face or PIN. Filling passwords on sites requires this only if you turn that option on in settings.</li>
+      <li><strong>Settings</strong>, per-site exceptions (such as custom CSS or scripts), your site permission choices, the downloads list and pages saved for offline reading.</li>
       <li><strong>Cookies and site data</strong> kept by the system WebView, separately for regular tabs, each container and incognito.</li>
     </ul>
     <p>Incognito tabs keep no history, and their cookies and site data are removed when the tabs are closed. You can delete all data in <em>Settings → Privacy</em> or by uninstalling the app.</p>
 
     <h3>Backups</h3>
-    <p>If Android backup is on, the system may copy settings, bookmarks and history to your Google account or a new phone. The password file is never included. A manual backup (<em>Settings → Backup</em>) is a JSON file you save wherever you choose.</p>
+    <p>If Android backup is on, the system may copy settings, bookmarks, tiles (with custom logos and wallpaper) and container names to your Google account or a new phone. History, open tabs, cookies and passwords are never included (since version 1.11.0).</p>
+    <p>You save backups from <em>Settings → Backup</em> wherever you choose. A regular backup is an unencrypted file with settings, tiles and bookmarks. A full backup also contains history and saved passwords, but it is encrypted (AES-256) with a password you set. The automatic backup is the same encrypted backup, saved daily to a folder you choose until you turn it off. If that folder syncs to the cloud, the encrypted file goes there too. The app does not store your backup password.</p>
 
     <h3>Downloaded files</h3>
     <p>Downloaded files are saved to the phone's Downloads folder. They are fetched directly from the site they come from, together with that site's cookies, so downloads that require signing in work.</p>
@@ -179,18 +183,20 @@
         <thead><tr><th>When</th><th>Where</th><th>What is sent</th></tr></thead>
         <tbody>
           <tr><td>Searching</td><td>Your chosen search engine (e.g. Google, DuckDuckGo, Bing, Brave, Startpage, Qwant, Ecosia or a custom one)</td><td>Your query</td></tr>
-          <tr><td>Suggestions while typing (can be turned off)</td><td><code>suggestqueries.google.com</code> or <code>duckduckgo.com</code></td><td>Text typed in the address bar</td></tr>
-          <tr><td>Start page tile logos</td><td>The site itself, <code>www.google.com/s2/favicons</code>, <code>icons.duckduckgo.com</code></td><td>The tile's domain name</td></tr>
+          <tr><td>Suggestions while typing (can be turned off)</td><td><code>suggestqueries.google.com</code> or <code>duckduckgo.com</code></td><td>Text typed in the address bar, except web addresses</td></tr>
+          <tr><td>Start page tile logos</td><td>The site itself, <code>www.google.com/s2/favicons</code>, <code>icons.duckduckgo.com</code></td><td>The tile's domain name. Icons in history, bookmarks, tabs and passwords come only from sites you visited and are stored on the phone.</td></tr>
           <tr><td>Safe Browsing (can be turned off)</td><td>Google Safe Browsing in the system WebView</td><td>Hashes of checked addresses</td></tr>
-          <tr><td>Ad-block list updates</td><td><code>raw.githubusercontent.com</code> (StevenBlack), <code>easylist.to</code></td><td>Only the request for the list file</td></tr>
+          <tr><td>Ad-block list updates</td><td><code>raw.githubusercontent.com</code> (StevenBlack, MajkiIT), <code>easylist.to</code></td><td>Only the request for the list file</td></tr>
           <tr><td>Update checks (only the version outside app stores; can be turned off)</td><td><code>redzikowski.com</code></td><td>A request for the latest version. No device identifiers.</td></tr>
+          <tr><td>Feedback, when you send it</td><td><code>redzikowski.com</code></td><td>Your message, optional email, app version and language; if you leave that option selected, also phone model, Android version, memory, processor and screen</td></tr>
+          <tr><td>Crash report, if you agree to send it</td><td><code>redzikowski.com</code></td><td>Technical error details, time of the crash, optional comment and email, app version, language and the phone details above</td></tr>
           <tr><td>Page translation, when you use it</td><td><code>translate.google.com</code></td><td>The address of the translated page</td></tr>
           <tr><td>Archived version, when you use it</td><td><code>web.archive.org</code></td><td>The page address</td></tr>
           <tr><td>Voice search from the widget</td><td>Your phone's speech recognition service</td><td>A recording of what you say (processed by that service's provider)</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="muted">System WebView usage metrics are turned off. By default the app sends sites “Do Not Track” and “Global Privacy Control” headers (this can be turned off).</p>
+    <p class="muted">System WebView usage metrics are turned off. By default the app gives sites “Do Not Track” and “Global Privacy Control” signals (this can be turned off). Page scripts always see them, but headers carry them only when an address is first opened, because the system WebView does not add them to clicked links.</p>
   </section>
 
   <section>
@@ -199,7 +205,7 @@
       <li><strong>Camera, microphone, location</strong>: only when a site asks and you agree. The data goes to that site, and the app does not store it.</li>
       <li><strong>Notifications</strong>: download progress, finished downloads and available updates.</li>
       <li><strong>Foreground service</strong>: so downloads continue while the app is in the background.</li>
-      <li><strong>Biometrics</strong>: to unlock passwords. The system performs the check, and the app has no access to your fingerprint or face data.</li>
+      <li><strong>Biometrics</strong>: to unlock passwords and incognito tabs. The system performs the check, and the app has no access to your fingerprint or face data.</li>
       <li><strong>Install apps</strong>: only in the version outside app stores, to install OpenExplorer updates.</li>
     </ul>
   </section>

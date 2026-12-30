@@ -24,6 +24,7 @@ import com.blacksingularities.openexplorer.BuildConfig
 import com.blacksingularities.openexplorer.MainActivity
 import com.blacksingularities.openexplorer.OpenExplorerApp
 import com.blacksingularities.openexplorer.R
+import com.blacksingularities.openexplorer.browser.UrlPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -112,8 +113,9 @@ class Updater(context: Context) {
     }
 
     private fun fetchLatest(): ReleaseInfo {
-        val conn = open("https://redzikowski.com/api/releases/repos/${BuildConfig.UPDATE_REPO}/releases/latest")
-        conn.setRequestProperty("Accept", "application/json")
+        val conn = openFollowing("https://redzikowski.com/api/releases/repos/${BuildConfig.UPDATE_REPO}/releases/latest") {
+            setRequestProperty("Accept", "application/json")
+        }
         try {
             when (conn.responseCode) {
                 200 -> Unit
@@ -149,11 +151,28 @@ class Updater(context: Context) {
         }
     }
 
-    private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+    /** Tylko https – także po przekierowaniu. */
+    private fun requireHttps(url: String?): String =
+        url?.takeIf { it.startsWith("https://", ignoreCase = true) } ?: error(context.getString(R.string.update_insecure))
+
+    private fun open(url: String): HttpURLConnection = (URL(requireHttps(url)).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000
         readTimeout = 30_000
-        instanceFollowRedirects = true
+        instanceFollowRedirects = false
         setRequestProperty("User-Agent", "OpenExplorer/" + BuildConfig.VERSION_NAME + " (Android)")
+    }
+
+    /** Połączenie po przekierowaniach (najwyżej 5); [setup] ustawia nagłówki przy każdym z nich. */
+    private fun openFollowing(url: String, setup: HttpURLConnection.() -> Unit): HttpURLConnection {
+        var conn = open(url).apply(setup)
+        var hops = 0
+        while (conn.responseCode in 300..399 && hops++ < 5) {
+            val location = conn.getHeaderField("Location") ?: break
+            val next = UrlPolicy.redirect(conn.url, location)
+            conn.disconnect()
+            conn = open(requireHttps(next?.toString())).apply(setup)
+        }
+        return conn
     }
 
     private val dir: File get() = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -215,6 +234,13 @@ class Updater(context: Context) {
         dir.listFiles()?.forEach { it.delete() }
     }
 
+    /** Sprawdzony plik dostaje ostateczną nazwę. */
+    private fun accept(part: File, out: File): File {
+        out.delete()
+        if (!part.renameTo(out)) error(context.getString(R.string.update_cannot_save))
+        return out
+    }
+
     /** Pobiera APK (wznawia częściowe pobranie). Zwraca plik albo null przy błędzie. */
     suspend fun download(info: ReleaseInfo): File? = lock.withLock {
         readyFile(info)?.let {
@@ -227,21 +253,31 @@ class Updater(context: Context) {
                 dir.listFiles()?.filter { !it.name.startsWith("OpenExplorer-${info.version}") }?.forEach { it.delete() }
                 val out = target(info)
                 val part = File(dir, out.name + ".part")
-                var done = if (part.exists()) part.length() else 0L
-                var conn = open(info.apkUrl)
-                if (done > 0) conn.setRequestProperty("Range", "bytes=$done-")
-                // Przekierowanie GitHub → serwer plików (ręcznie, gdyby zmienił się protokół).
-                var hops = 0
-                while (conn.responseCode in 300..399 && hops++ < 5) {
-                    val next = conn.getHeaderField("Location") ?: break
+                // Cały plik pobrany, zanim system zamknął aplikację: nie ma czego wznawiać.
+                if (info.size > 0 && part.length() >= info.size) {
+                    if (verify(part, info)) return@withContext accept(part, out)
+                    part.delete()
+                }
+                var done = part.length()
+                fun connect() = openFollowing(info.apkUrl) {
+                    if (done > 0) setRequestProperty("Range", "bytes=$done-")
+                }
+                var conn = connect()
+                if (conn.responseCode == 416 && done > 0) {
+                    // Serwer nie ma dalszego ciągu – plik jest kompletny albo z innego wydania.
                     conn.disconnect()
-                    conn = open(next)
-                    if (done > 0) conn.setRequestProperty("Range", "bytes=$done-")
+                    if (verify(part, info)) return@withContext accept(part, out)
+                    part.delete()
+                    done = 0
+                    conn = connect()
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) error(context.getString(R.string.update_download_http, code))
                 if (code == 200) done = 0 // serwer zignorował Range – od początku
                 val total = info.size.takeIf { it > 0 } ?: (conn.contentLengthLong.takeIf { it > 0 }?.plus(done) ?: -1)
+                // Serwer nie może zapełnić pamięci telefonu: najwyżej zapowiedziany rozmiar.
+                val limit = info.size.takeIf { it in 1..MAX_APK } ?: MAX_APK
+                if (total > limit) error(context.getString(R.string.update_corrupted))
                 conn.inputStream.use { input ->
                     java.io.FileOutputStream(part, done > 0).use { output ->
                         val buf = ByteArray(64 * 1024)
@@ -252,6 +288,10 @@ class Updater(context: Context) {
                             if (n < 0) break
                             output.write(buf, 0, n)
                             done += n
+                            if (done > limit) {
+                                part.delete()
+                                error(context.getString(R.string.update_corrupted))
+                            }
                             if (total > 0 && done - last > 192 * 1024) {
                                 last = done
                                 set(UpdateState.Downloading(info, (done.toFloat() / total).coerceIn(0f, 1f)))
@@ -264,9 +304,7 @@ class Updater(context: Context) {
                     part.delete()
                     error(context.getString(R.string.update_corrupted))
                 }
-                out.delete()
-                if (!part.renameTo(out)) error(context.getString(R.string.update_cannot_save))
-                out
+                accept(part, out)
             }
             set(UpdateState.Ready(info, file))
             file
@@ -430,6 +468,8 @@ class Updater(context: Context) {
         const val ACTION_INSTALL = "com.blacksingularities.openexplorer.INSTALL_UPDATE"
         const val PREFS = "openexplorer_update"
         const val RESTART_KEY = "restart"
+        /** Największy przyjmowany plik APK. */
+        private const val MAX_APK = 200L * 1024 * 1024
         private const val LAST_CHECK = "last_check"
         private const val PENDING_INSTALL = "pending_install"
         private const val CHANNEL = "updates"

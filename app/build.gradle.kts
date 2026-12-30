@@ -99,6 +99,11 @@ kotlin {
     }
 }
 
+// Opis każdej wersji bazy historii – podstawa testów migracji. Pliki trafiają do repozytorium.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.01.00")
 
@@ -113,6 +118,8 @@ dependencies {
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     // Logo stron na kafelkach.
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Public Suffix List (granice domen); tę samą wersję i tak dołącza Coil.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Kody QR adresów stron.
     implementation("com.google.zxing:core:3.5.3")
     // Sprawdzanie i pobieranie aktualizacji w tle.

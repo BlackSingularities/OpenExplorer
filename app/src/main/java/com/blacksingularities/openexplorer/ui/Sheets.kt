@@ -36,24 +36,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -78,13 +71,8 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.material.icons.rounded.DarkMode
@@ -112,7 +100,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -135,13 +122,11 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,6 +138,7 @@ import com.blacksingularities.openexplorer.R
 import com.blacksingularities.openexplorer.browser.BrowserDialog
 import com.blacksingularities.openexplorer.browser.BrowserState
 import com.blacksingularities.openexplorer.browser.Tab
+import com.blacksingularities.openexplorer.browser.UrlPolicy
 import com.blacksingularities.openexplorer.data.Container
 import com.blacksingularities.openexplorer.data.SiteRule
 import com.blacksingularities.openexplorer.data.Tile
@@ -217,7 +203,7 @@ fun MenuSheet(state: BrowserState, onDismiss: () -> Unit, onNavigate: (String) -
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (page) Icon(if (tab.secure) Icons.Rounded.Lock else Icons.Rounded.LockOpen, null, Modifier.size(12.dp),
                                 tint = if (tab.secure) colors.onSurfaceVariant else colors.error)
-                            Text(if (page) tab.host else stringResource(R.string.menu_empty_home), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            Text(if (page) tab.host else stringResource(R.string.menu_empty_home), maxLines = 1, overflow = if (page) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
                         }
                     }
@@ -517,171 +503,6 @@ fun ContainerLabel(c: Container, modifier: Modifier = Modifier) {
     )
 }
 
-@Composable
-fun TabsScreen(state: BrowserState, onClose: () -> Unit) {
-    val current = state.current
-    var incognito by remember { mutableStateOf(current?.incognito == true) }
-    var confirm by remember { mutableStateOf(false) }
-    val containers = if (state.multiProfile) state.store.containers.toList() else emptyList()
-    // Filtr kontenera zwykłych kart: null = wszystkie, "" = bez kontenera, inaczej id kontenera.
-    var box by remember { mutableStateOf<String?>(null) }
-    val boxFilter = if (incognito) null else box?.takeIf { id -> id.isEmpty() || containers.any { it.id == id } }
-    val list = state.tabs.filter { it.incognito == incognito && (boxFilter == null || it.containerId == boxFilter) }
-    val newIn = boxFilter?.let { id -> containers.firstOrNull { it.id == id } }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(Icons.Rounded.Close, stringResource(R.string.common_close), onClick = onClose)
-                Row(
-                    Modifier.weight(1f).padding(horizontal = 8.dp).clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp),
-                ) {
-                    listOf(
-                        false to stringResource(R.string.tabs_normal, state.tabs.count { !it.incognito }),
-                        true to stringResource(R.string.tabs_incognito, state.tabs.count { it.incognito }),
-                    ).forEach { (k, l) ->
-                        val on = k == incognito
-                        Text(
-                            l, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
-                            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
-                                .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                .clickable { incognito = k }.padding(vertical = 8.dp),
-                        )
-                    }
-                }
-                if (state.closed.isNotEmpty() && !incognito) {
-                    RoundIcon(Icons.Rounded.RestorePage, stringResource(R.string.tabs_restore_closed)) { state.reopenClosed() }
-                }
-                TextButton(
-                    onClick = { if (state.settings.confirmCloseAll && list.size > 1) confirm = true else { state.closeAll(incognito, boxFilter); onClose() } },
-                    enabled = list.isNotEmpty(),
-                ) { Text(stringResource(R.string.tabs_close_all_short), fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 13.sp) }
-            }
-            if (!incognito && containers.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val options = listOf<Pair<String?, String>>(null to stringResource(R.string.tabs_all), "" to stringResource(R.string.tabs_no_container)) +
-                        containers.map { it.id to it.name }
-                    options.forEach { (id, label) ->
-                        val on = id == boxFilter
-                        val c = containers.firstOrNull { it.id == id }
-                        Row(
-                            Modifier.clip(RoundedCornerShape(50))
-                                .background(if (on) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-                                .border(1.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
-                                .clickable { box = id }.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (c != null) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(RoundedCornerShape(50)).background(Color(c.color)))
-                            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        }
-                    }
-                }
-            }
-            Box(Modifier.weight(1f)) {
-                if (list.isEmpty()) {
-                    Text(stringResource(if (incognito) R.string.tabs_empty_incognito else R.string.tabs_empty), Modifier.align(Alignment.Center),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                LazyVerticalGrid(
-                    GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 90.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(list, key = { it.id }) { t ->
-                        TabCard(
-                            t, t.id == current?.id, containers.firstOrNull { it.id == t.containerId },
-                            { state.select(t.id); onClose() }, { state.close(t.id) }, Modifier.animateItem(),
-                        )
-                    }
-                }
-            }
-        }
-        ExtendedFloatingActionButton(
-            onClick = { state.newTab(incognito = incognito, container = newIn?.id.orEmpty()); onClose() },
-            icon = { Icon(if (incognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Add, null) },
-            text = {
-                Text(
-                    when {
-                        incognito -> stringResource(R.string.tabs_new_incognito)
-                        newIn != null -> stringResource(R.string.tabs_new_in_container, newIn.name)
-                        else -> stringResource(R.string.menu_new_tab)
-                    },
-                )
-            },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
-        )
-    }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.tabs_close_all_title)) },
-            text = { Text(pluralStringResource(R.plurals.tabs_close_all_text, list.size, list.size)) },
-            confirmButton = { TextButton(onClick = { confirm = false; state.closeAll(incognito, boxFilter); onClose() }) { Text(stringResource(R.string.common_close)) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } },
-        )
-    }
-}
-
-@Composable
-private fun TabCard(tab: Tab, selected: Boolean, container: Container?, onClick: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    // Przesunięcie karty w bok zamyka ją (jak w Chrome).
-    val drag = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    Column(
-        modifier
-            .graphicsLayer {
-                translationX = drag.value
-                alpha = 1f - (abs(drag.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f) * 0.85f
-            }
-            .pointerInput(tab.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        scope.launch {
-                            val w = size.width.toFloat()
-                            if (abs(drag.value) > w * 0.35f) {
-                                drag.animateTo(if (drag.value > 0) w * 1.2f else -w * 1.2f, tween(160))
-                                onClose()
-                            } else drag.animateTo(0f, spring(dampingRatio = 0.7f))
-                        }
-                    },
-                    onDragCancel = { scope.launch { drag.animateTo(0f) } },
-                ) { change, amount ->
-                    change.consume()
-                    scope.launch { drag.snapTo(drag.value + amount) }
-                }
-            }
-            .fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerHigh)
-            .then(if (selected) Modifier.border(2.dp, colors.primary, RoundedCornerShape(18.dp)) else Modifier)
-            .clickable(onClick = onClick),
-    ) {
-        Row(Modifier.padding(start = 10.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-            Favicon(tab, 15)
-            Text(tab.displayTitle.ifEmpty { stringResource(R.string.menu_new_tab) }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f).padding(start = 8.dp))
-            RoundIcon(Icons.Rounded.Close, stringResource(R.string.tabs_close_tab), size = 32.dp, iconSize = 16.dp, onClick = onClose)
-        }
-        Box(Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp, bottom = 4.dp).clip(RoundedCornerShape(14.dp)).background(colors.surface)) {
-            val thumb = tab.thumbnail
-            if (thumb != null && !tab.showHome) {
-                Image(thumb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-            } else {
-                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Favicon(tab, 34)
-                    if (!tab.showHome) Text(tab.host, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp),
-                        color = colors.onSurfaceVariant, maxLines = 1)
-                }
-            }
-            if (container != null) ContainerLabel(container, Modifier.align(Alignment.BottomStart).padding(6.dp))
-        }
-    }
-}
-
 // ---------------- Okna dialogowe stron ----------------
 
 @Composable
@@ -700,13 +521,22 @@ fun BrowserDialogs(state: BrowserState) {
     val ctx = LocalContext.current
     when (val d = state.dialog) {
         null -> Unit
-        is BrowserDialog.Permission -> AlertDialog(
-            onDismissRequest = { state.dialog = null; d.onResult(false) },
-            title = { Text(stringResource(R.string.dialog_permission_title)) },
-            text = { Text(stringResource(R.string.dialog_permission_text, d.origin, d.what.joinToString())) },
-            confirmButton = { TextButton(onClick = { state.dialog = null; d.onResult(true) }) { Text(stringResource(R.string.dialog_allow)) } },
-            dismissButton = { TextButton(onClick = { state.dialog = null; d.onResult(false) }) { Text(stringResource(R.string.dialog_deny)) } },
-        )
+        is BrowserDialog.Permission -> {
+            var remember by remember(d) { mutableStateOf(false) }
+            AlertDialog(
+                // Zamknięcie okna obok przycisków to odmowa tylko na teraz.
+                onDismissRequest = { state.dialog = null; d.onResult(false, false) },
+                title = { Text(stringResource(R.string.dialog_permission_title)) },
+                text = {
+                    Column {
+                        Text(stringResource(R.string.dialog_permission_text, d.origin, d.what.joinToString()))
+                        if (d.canRemember) CheckRow(stringResource(R.string.dialog_permission_remember), remember) { remember = it }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { state.dialog = null; d.onResult(true, remember) }) { Text(stringResource(R.string.dialog_allow)) } },
+                dismissButton = { TextButton(onClick = { state.dialog = null; d.onResult(false, remember) }) { Text(stringResource(R.string.dialog_deny)) } },
+            )
+        }
         is BrowserDialog.Download -> {
             var name by remember(d) { mutableStateOf(d.fileName) }
             AlertDialog(
@@ -717,7 +547,8 @@ fun BrowserDialogs(state: BrowserState) {
                     Column {
                         OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.dialog_file_name)) }, singleLine = true)
                         val size = if (d.size > 0) formatSize(d.size) else stringResource(R.string.dialog_unknown_size)
-                        Text("${android.net.Uri.parse(d.url).host} · $size", style = MaterialTheme.typography.bodySmall,
+                        val from = android.net.Uri.parse(d.url).host ?: d.referer?.let { android.net.Uri.parse(it).host }
+                        Text(listOfNotNull(from, size).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
@@ -779,11 +610,44 @@ fun BrowserDialogs(state: BrowserState) {
             )
         }
         is BrowserDialog.Ssl -> AlertDialog(
-            onDismissRequest = { state.dialog = null; d.handler.cancel() },
+            onDismissRequest = { state.dialog = null; state.rejectSsl(d) },
             title = { Text(stringResource(R.string.ssl_title)) },
             text = { Text(stringResource(R.string.ssl_text, d.error, android.net.Uri.parse(d.url).host.orEmpty())) },
-            confirmButton = { TextButton(onClick = { state.dialog = null; d.handler.cancel() }) { Text(stringResource(R.string.ssl_back)) } },
-            dismissButton = { TextButton(onClick = { state.dialog = null; d.handler.proceed() }) { Text(stringResource(R.string.ssl_continue), color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton(onClick = { state.dialog = null; state.rejectSsl(d) }) { Text(stringResource(R.string.ssl_back)) } },
+            dismissButton = { TextButton(onClick = { state.dialog = null; state.proceedSsl(d) }) { Text(stringResource(R.string.ssl_continue), color = MaterialTheme.colorScheme.error) } },
+        )
+        is BrowserDialog.HttpAuth -> {
+            var user by remember(d) { mutableStateOf("") }
+            var pass by remember(d) { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { state.dialog = null; d.handler.cancel() },
+                title = { Text(stringResource(R.string.http_auth_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (d.realm.isBlank()) stringResource(R.string.http_auth_text, d.host)
+                            else stringResource(R.string.http_auth_text_realm, d.host, d.realm),
+                        )
+                        if (!d.secure) Text(stringResource(R.string.http_auth_insecure), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(user, { user = it }, label = { Text(stringResource(R.string.http_auth_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        PasswordField(pass, { pass = it }, stringResource(R.string.http_auth_password))
+                    }
+                },
+                confirmButton = { TextButton(onClick = { state.dialog = null; d.handler.proceed(user, pass) }) { Text(stringResource(R.string.http_auth_sign_in)) } },
+                dismissButton = { TextButton(onClick = { state.dialog = null; d.handler.cancel() }) { Text(stringResource(R.string.common_cancel)) } },
+            )
+        }
+        is BrowserDialog.OpenApp -> AlertDialog(
+            onDismissRequest = { state.dialog = null; d.onResult(false) },
+            title = { Text(stringResource(R.string.open_app_title)) },
+            text = {
+                Text(
+                    if (d.site.isEmpty()) stringResource(R.string.open_app_text_unknown, d.app)
+                    else stringResource(R.string.open_app_text, d.site, d.app),
+                )
+            },
+            confirmButton = { TextButton(onClick = { state.dialog = null; d.onResult(true) }) { Text(stringResource(R.string.open_app_open)) } },
+            dismissButton = { TextButton(onClick = { state.dialog = null; d.onResult(false) }) { Text(stringResource(R.string.common_cancel)) } },
         )
         is BrowserDialog.HttpsFallback -> AlertDialog(
             onDismissRequest = { state.dialog = null },
@@ -847,6 +711,7 @@ private fun SiteInfoSheet(state: BrowserState, tab: Tab) {
     val rule = state.store.rule(host) ?: SiteRule(host)
     // Otwarty edytor własnego kodu: "css", "js" albo null.
     var code by remember { mutableStateOf<String?>(null) }
+    var permissions by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = { state.dialog = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -854,17 +719,18 @@ private fun SiteInfoSheet(state: BrowserState, tab: Tab) {
     ) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                SiteLogo(tab.url, tab.title, 0L, "auto", "", "hd", false, Modifier.size(36.dp), RoundedCornerShape(10.dp))
+                SiteLogo(tab.url, tab.title, 0L, "auto", "", "local", false, Modifier.size(36.dp), RoundedCornerShape(10.dp))
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(host, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
                         when {
+                            tab.certError -> stringResource(R.string.site_bad_certificate)
                             tab.secure -> stringResource(R.string.site_secure)
                             tab.url.startsWith("http://") -> stringResource(R.string.site_insecure)
                             else -> stringResource(R.string.site_local)
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (tab.url.startsWith("http://")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (tab.certError || tab.url.startsWith("http://")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     state.store.container(tab.containerId)?.let { ContainerLabel(it, Modifier.padding(top = 4.dp)) }
                 }
@@ -878,6 +744,13 @@ private fun SiteInfoSheet(state: BrowserState, tab: Tab) {
             ToggleRow(stringResource(R.string.site_javascript), null, rule.javascript) { v -> state.updateRule(tab) { it.copy(javascript = v) } }
             ToggleRow(stringResource(R.string.site_desktop), null, rule.desktop) { v -> state.updateRule(tab) { it.copy(desktop = v) } }
             ToggleRow(stringResource(R.string.site_dark), stringResource(R.string.site_dark_hint), rule.darkMode) { v -> state.updateRule(tab) { it.copy(darkMode = v) } }
+            if (!tab.incognito && UrlPolicy.isWeb(tab.url)) {
+                val decided = state.store.permissionsOf(tab.pageHost)?.values?.size ?: 0
+                ClickRow(
+                    stringResource(R.string.site_permissions), stringResource(R.string.site_permissions_hint),
+                    value = if (decided == 0) null else decided.toString(),
+                ) { permissions = true }
+            }
             SectionTitle(stringResource(R.string.site_custom_code))
             val none = stringResource(R.string.site_code_none)
             val on = stringResource(R.string.site_code_on)
@@ -895,6 +768,7 @@ private fun SiteInfoSheet(state: BrowserState, tab: Tab) {
             ClickRow(stringResource(R.string.site_clear), stringResource(R.string.site_clear_hint, host)) { state.clearSiteData(tab); state.dialog = null }
         }
     }
+    if (permissions) tab.pageHost?.let { SitePermissionsDialog(state, it) { permissions = false } }
     code?.let { kind -> CustomCodeDialog(kind == "js", host, if (kind == "js") rule.js else rule.css, onDismiss = { code = null }) { text ->
         state.updateRule(tab) { if (kind == "js") it.copy(js = text) else it.copy(css = text) }
         code = null

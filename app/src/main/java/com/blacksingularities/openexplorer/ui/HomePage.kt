@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,10 +89,12 @@ import coil.compose.AsyncImage
 import com.blacksingularities.openexplorer.R
 import com.blacksingularities.openexplorer.data.HistoryEntry
 import com.blacksingularities.openexplorer.data.Settings
+import com.blacksingularities.openexplorer.data.SiteIcons
 import com.blacksingularities.openexplorer.data.Store
 import com.blacksingularities.openexplorer.data.Tile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -128,10 +131,6 @@ fun wallpaperFile(ctx: Context) = File(ctx.filesDir, "wallpaper.jpg")
 fun tileIconDir(ctx: Context) = File(ctx.filesDir, "tile-icons").apply { mkdirs() }
 
 /** Skopiowanie obrazu wybranego z galerii do plików aplikacji. */
-fun copyImage(ctx: Context, uri: Uri, target: File): Boolean = runCatching {
-    ctx.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } != null
-}.getOrDefault(false)
-
 @Composable
 fun HomePage(
     settings: Settings,
@@ -233,7 +232,7 @@ fun HomePage(
                                         .padding(horizontal = 6.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SiteLogo(h.url, h.title, 0L, "auto", "", settings.logoSource, false, Modifier.size(22.dp), RoundedCornerShape(6.dp))
+                                    SiteLogo(h.url, h.title, 0L, "auto", "", "local", false, Modifier.size(22.dp), RoundedCornerShape(6.dp))
                                     Text(h.title.ifBlank { hostOf(h.url) }, color = onBg.copy(alpha = 0.85f), maxLines = 1,
                                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.padding(start = 12.dp))
@@ -449,6 +448,7 @@ private fun TileView(
 /**
  * Logo strony. Tryby: auto (najlepsze dostępne logo z kolejnych źródeł), letter (litera na kolorze),
  * custom (adres obrazka albo plik wybrany z galerii).
+ * [quality] „local” – tylko ikona zapisana na telefonie, bez łączenia z siecią; obowiązkowe wszędzie poza kafelkami.
  */
 @Composable
 fun SiteLogo(
@@ -462,9 +462,11 @@ fun SiteLogo(
     modifier: Modifier,
     shape: Shape,
 ) {
+    val ctx = LocalContext.current
     val sources = remember(url, mode, customIcon, quality) {
         when {
             mode == "letter" || url.isBlank() -> emptyList()
+            quality == "local" -> listOfNotNull(SiteIcons.find(ctx, hostOf(url))?.absolutePath)
             mode == "custom" && customIcon.isNotBlank() -> listOf(customIcon) + logoSources(url, quality)
             else -> logoSources(url, quality)
         }
@@ -502,6 +504,7 @@ fun SiteLogo(
 @Composable
 fun TileEditor(tile: Tile, store: Store, settings: Settings, isNew: Boolean, onDismiss: () -> Unit, onSave: (Tile) -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf(tile.title) }
     var url by remember { mutableStateOf(tile.url) }
     var color by remember { mutableStateOf(tile.color) }
@@ -509,10 +512,12 @@ fun TileEditor(tile: Tile, store: Store, settings: Settings, isNew: Boolean, onD
     var icon by remember { mutableStateOf(tile.iconUrl) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            val f = File(tileIconDir(ctx), tile.id + "-" + System.currentTimeMillis() + ".img")
-            if (copyImage(ctx, uri, f)) {
-                icon = f.absolutePath
-                mode = "custom"
+            scope.launch {
+                val f = File(tileIconDir(ctx), tile.id + "-" + System.currentTimeMillis() + ".img")
+                if (copyImage(ctx, uri, f)) {
+                    icon = f.absolutePath
+                    mode = "custom"
+                }
             }
         }
     }

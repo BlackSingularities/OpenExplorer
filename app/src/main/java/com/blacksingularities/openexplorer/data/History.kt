@@ -69,6 +69,13 @@ abstract class HistoryDao {
     @Query("DELETE FROM history")
     abstract suspend fun clear()
 
+    @Query("DELETE FROM history WHERE time >= :since")
+    abstract suspend fun deleteSince(since: Long)
+
+    /** Najnowsze adresy domen odwiedzonych od [since]. */
+    @Query("SELECT id, url, title, MAX(time) AS time, host, search FROM history WHERE time >= :since AND host != '' GROUP BY host")
+    abstract suspend fun hostsSince(since: Long): List<HistoryEntry>
+
     @Query("SELECT COUNT(*) FROM history")
     abstract suspend fun count(): Int
 
@@ -133,12 +140,22 @@ abstract class HistoryDao {
         insertAll(entries.take(MAX))
     }
 
+    /** Wpisy z kopii zapasowej: dochodzą tylko te, których jeszcze nie ma. Wynik to liczba dodanych. */
+    @Transaction
+    open suspend fun importBackup(entries: List<HistoryEntry>): Int {
+        val known = latest(MAX).map { it.url to it.time }.toHashSet()
+        val added = entries.filter { known.add(it.url to it.time) }
+        insertAll(added)
+        trim(MAX)
+        return added.size
+    }
+
     companion object {
         const val MAX = 5000
     }
 }
 
-@Database(entities = [HistoryEntry::class], version = 1, exportSchema = false)
+@Database(entities = [HistoryEntry::class], version = 1, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun history(): HistoryDao
 }

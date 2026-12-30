@@ -59,6 +59,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +91,7 @@ fun PasswordsScreen(
     authenticate: (String, (Boolean) -> Unit) -> Unit,
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = state.passwords
     val secureDevice = remember { ctx.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true }
     val unlockTitle = stringResource(R.string.passwords_unlock_title)
@@ -103,22 +106,46 @@ fun PasswordsScreen(
     var menu by remember { mutableStateOf(false) }
     var exportConfirm by remember { mutableStateOf(false) }
     var neverList by remember { mutableStateOf(false) }
+    var freshConfirm by remember { mutableStateOf(false) }
+    var setAsideDelete by remember { mutableStateOf(false) }
+
+    if (freshConfirm || setAsideDelete) {
+        val close = { freshConfirm = false; setAsideDelete = false }
+        val fresh = freshConfirm
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(if (fresh) R.string.passwords_start_fresh_title else R.string.passwords_set_aside_delete_title)) },
+            text = { Text(stringResource(if (fresh) R.string.passwords_start_fresh_text else R.string.passwords_set_aside_delete_text)) },
+            confirmButton = {
+                TextButton(onClick = { if (fresh) store.startFresh() else store.deleteSetAside(); close() }) {
+                    Text(stringResource(if (fresh) R.string.passwords_start_fresh else R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(store.exportCsv().toByteArray()) }
-            state.snack(ctx.resources.getQuantityString(R.plurals.passwords_exported, store.items.size, store.items.size))
-        }.onFailure { state.toast(ctx.getString(R.string.passwords_export_error, it.message.orEmpty())) }
+        val count = store.items.size
+        val csv = store.exportCsv()
+        scope.launch {
+            runCatching {
+                writeText(ctx, uri, csv)
+                state.snack(ctx.resources.getQuantityString(R.plurals.passwords_exported, count, count))
+            }.onFailure { state.toast(ctx.getString(R.string.passwords_export_error, it.message.orEmpty())) }
+        }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: error(ctx.getString(R.string.passwords_file_empty))
-            val n = store.importCsv(text)
-            if (n > 0) state.snack(ctx.resources.getQuantityString(R.plurals.passwords_imported, n, n))
-            else state.toast(ctx.getString(R.string.passwords_import_empty))
-        }.onFailure { state.toast(ctx.getString(R.string.passwords_import_error, it.message.orEmpty())) }
+        scope.launch {
+            runCatching {
+                store.importCsv(readText(ctx, uri) ?: error(ctx.getString(R.string.passwords_file_empty))) { n ->
+                    if (n > 0) state.snack(ctx.resources.getQuantityString(R.plurals.passwords_imported, n, n))
+                    else state.toast(ctx.getString(R.string.passwords_import_empty))
+                }
+            }.onFailure { state.toast(ctx.getString(R.string.passwords_import_error, it.message.orEmpty())) }
+        }
     }
 
     Column(
@@ -200,8 +227,32 @@ fun PasswordsScreen(
 
         LazyColumn(Modifier.weight(1f)) {
             item {
-                store.loadError?.let { err ->
-                    Notice(Icons.Rounded.Warning, err)
+                val recover = {
+                    store.recover { n ->
+                        state.toast(
+                            if (n == null) ctx.getString(R.string.passwords_recover_failed)
+                            else ctx.getString(R.string.passwords_recovered, n),
+                        )
+                    }
+                }
+                when {
+                    store.locked -> Notice(
+                        Icons.Rounded.Warning, stringResource(R.string.passwords_key_unavailable),
+                        stringResource(R.string.passwords_recover) to recover,
+                        stringResource(R.string.passwords_start_fresh) to { freshConfirm = true },
+                    )
+                    store.hasSetAside -> Notice(
+                        Icons.Rounded.Warning, stringResource(R.string.passwords_set_aside),
+                        stringResource(R.string.passwords_recover) to recover,
+                        stringResource(R.string.common_delete) to { setAsideDelete = true },
+                    )
+                }
+                if (store.restoredPrevious) Notice(Icons.Rounded.Warning, stringResource(R.string.passwords_restored_previous))
+                if (store.saveFailed) {
+                    Notice(
+                        Icons.Rounded.Warning, stringResource(R.string.passwords_save_failed),
+                        stringResource(R.string.passwords_save_again) to { store.saveAgain { state.snack(ctx.getString(R.string.common_saved)) } },
+                    )
                 }
                 if (!secureDevice) {
                     Notice(Icons.Rounded.Warning, stringResource(R.string.passwords_no_screen_lock))
@@ -230,7 +281,7 @@ fun PasswordsScreen(
                     Modifier.fillMaxWidth().clickable { editing = c }.padding(start = 16.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SiteLogo(c.origin, c.host, 0L, "auto", "", "small", false, Modifier.size(30.dp), RoundedCornerShape(8.dp))
+                    SiteLogo(c.origin, c.host, 0L, "auto", "", "local", false, Modifier.size(30.dp), RoundedCornerShape(8.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(c.host, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         Text(
@@ -297,15 +348,21 @@ fun PasswordsScreen(
 }
 
 @Composable
-private fun Notice(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+private fun Notice(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, vararg actions: Pair<String, () -> Unit>) {
     Row(
         Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.errorContainer).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.padding(start = 12.dp))
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            if (actions.isNotEmpty()) Row {
+                actions.forEach { (label, onClick) ->
+                    TextButton(onClick = onClick) { Text(label, color = MaterialTheme.colorScheme.onErrorContainer) }
+                }
+            }
+        }
     }
 }
 
@@ -379,12 +436,13 @@ private fun CredentialDialog(state: BrowserState, c: Credential?, onDismiss: () 
                 enabled = origin != null && pass.isNotEmpty(),
                 onClick = {
                     origin?.let { o ->
+                        val saved = { state.snack(ctx.getString(R.string.common_saved)) }
                         if (c == null) {
-                            if (store.find(PasswordTools.hostOf(o), user.trim()) != null) store.upsert(o, user.trim(), pass)
-                            else store.save(Credential(origin = o, username = user.trim(), password = pass, note = note))
-                        } else store.save(c.copy(origin = o, username = user.trim(), password = pass, note = note))
-                        state.snack(ctx.getString(R.string.common_saved))
-                        onDismiss()
+                            if (store.find(o, user.trim()) != null) store.upsert(o, user.trim(), pass, saved)
+                            else store.save(Credential(origin = o, username = user.trim(), password = pass, note = note), saved)
+                        } else store.save(c.copy(origin = o, username = user.trim(), password = pass, note = note), saved)
+                        // Bez dostępu do pliku nic się nie zapisze – wpisane dane zostają w oknie.
+                        if (!store.locked) onDismiss()
                     }
                 },
             ) { Text(stringResource(R.string.common_save)) }
@@ -402,9 +460,10 @@ private fun CredentialDialog(state: BrowserState, c: Credential?, onDismiss: () 
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    store.remove(c.id)
+                    store.remove(c.id) {
+                        state.snack(ctx.getString(R.string.passwords_deleted), ctx.getString(R.string.common_undo)) { store.save(c) }
+                    }
                     onDismiss()
-                    state.snack(ctx.getString(R.string.passwords_deleted), ctx.getString(R.string.common_undo)) { store.save(c) }
                 }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } },

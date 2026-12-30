@@ -45,7 +45,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -70,6 +69,7 @@ import com.blacksingularities.openexplorer.R
 import com.blacksingularities.openexplorer.BuildConfig
 import com.blacksingularities.openexplorer.browser.AdBlocker
 import com.blacksingularities.openexplorer.browser.BrowserState
+import com.blacksingularities.openexplorer.data.BackupSummary
 import com.blacksingularities.openexplorer.data.CONTAINER_COLORS
 import com.blacksingularities.openexplorer.data.Container
 import com.blacksingularities.openexplorer.data.SEARCH_ENGINES
@@ -79,7 +79,6 @@ import com.blacksingularities.openexplorer.data.SiteRule
 import com.blacksingularities.openexplorer.update.UpdateState
 import com.blacksingularities.openexplorer.update.Updater
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
@@ -123,6 +122,7 @@ fun SettingsScreen(
     var clearDialog by remember { mutableStateOf(false) }
     var textInput by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
     var resetConfirm by remember { mutableStateOf(false) }
+    var resetAllConfirm by remember { mutableStateOf(false) }
     var filtersBusy by remember { mutableStateOf(false) }
     /** Listy filtrów w trakcie włączania (true) albo wyłączania (false). */
     var listsBusy by remember { mutableStateOf(emptyMap<String, Boolean>()) }
@@ -140,30 +140,12 @@ fun SettingsScreen(
         state.applySettingsToAll()
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            val json = JSONObject().put("app", "OpenExplorer").put("version", 1)
-                .put("settings", s.export()).put("data", state.store.export())
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(json.toString(2).toByteArray()) }
-            state.snack(ctx.getString(R.string.settings_backup_saved))
-        }.onFailure { state.toast(ctx.getString(R.string.settings_backup_save_error, it.message.orEmpty())) }
-    }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: error(ctx.getString(R.string.settings_backup_empty_file))
-            val o = JSONObject(text)
-            o.optJSONObject("settings")?.let { s.import(it) }
-            o.optJSONObject("data")?.let { state.store.import(it) }
-            state.applySettingsToAll()
-            state.snack(ctx.getString(R.string.settings_backup_restored))
-        }.onFailure { state.toast(ctx.getString(R.string.settings_backup_invalid, it.message.orEmpty())) }
-    }
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null && copyImage(ctx, uri, wallpaperFile(ctx))) {
-            s.wallpaperVersion = System.currentTimeMillis()
-            s.homeWallpaper = "image"
+        if (uri != null) scope.launch {
+            if (copyImage(ctx, uri, wallpaperFile(ctx))) {
+                s.wallpaperVersion = System.currentTimeMillis()
+                s.homeWallpaper = "image"
+            }
         }
     }
     fun pickWallpaper() = wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -343,7 +325,7 @@ fun SettingsScreen(
                     s.searchEngine = it
                     if (it == "custom") ask(ctx.getString(R.string.settings_custom_search_ask), s.customSearchUrl) { v -> s.customSearchUrl = v.trim() }
                 }
-                ToggleRow(stringResource(R.string.settings_search_suggestions), stringResource(R.string.settings_search_suggestions_hint, engineName(s.engine)), s.searchSuggestions) { s.searchSuggestions = it }
+                ToggleRow(stringResource(R.string.settings_search_suggestions), stringResource(R.string.settings_search_suggestions_hint, if (s.searchEngine == "google") "Google" else "DuckDuckGo"), s.searchSuggestions) { s.searchSuggestions = it }
                 ToggleRow(stringResource(R.string.settings_inline_autocomplete), stringResource(R.string.settings_inline_autocomplete_hint), s.inlineAutocomplete) { s.inlineAutocomplete = it }
                 ToggleRow(stringResource(R.string.settings_clipboard_suggestion), stringResource(R.string.settings_clipboard_suggestion_hint), s.clipboardSuggestion) { s.clipboardSuggestion = it }
                 Text(
@@ -392,7 +374,7 @@ fun SettingsScreen(
                 ToggleRow(stringResource(R.string.settings_https_only), stringResource(R.string.settings_https_only_hint), s.httpsOnly) { s.httpsOnly = it }
                 ToggleRow(stringResource(R.string.settings_safe_browsing), stringResource(R.string.settings_safe_browsing_hint), s.safeBrowsing) { v -> web { s.safeBrowsing = v } }
                 ToggleRow(stringResource(R.string.settings_third_party_cookies), stringResource(R.string.settings_third_party_cookies_hint), s.thirdPartyCookies) { v -> web { s.thirdPartyCookies = v } }
-                ToggleRow(stringResource(R.string.settings_do_not_track), stringResource(R.string.settings_do_not_track_hint), s.doNotTrack) { s.doNotTrack = it }
+                ToggleRow(stringResource(R.string.settings_do_not_track), stringResource(R.string.settings_do_not_track_hint), s.doNotTrack) { v -> web { s.doNotTrack = v } }
                 ToggleRow(stringResource(R.string.settings_block_popups), stringResource(R.string.settings_block_popups_hint), s.blockPopups) { v -> web { s.blockPopups = v } }
                 ToggleRow(stringResource(R.string.settings_save_history), null, s.saveHistory) { s.saveHistory = it }
                 ToggleRow(
@@ -401,6 +383,18 @@ fun SettingsScreen(
                     s.clearOnExit,
                 ) { s.clearOnExit = it }
                 ClickRow(stringResource(R.string.settings_clear_now), stringResource(R.string.settings_clear_now_hint)) { clearDialog = true }
+                SectionTitle(stringResource(R.string.settings_incognito))
+                ToggleRow(stringResource(R.string.settings_incognito_lock), stringResource(R.string.settings_incognito_lock_hint), s.incognitoLock) { on ->
+                    // Także wyłączenie wymaga potwierdzenia – inaczej blokadę zdjąłby każdy, kto trzyma telefon.
+                    if (on && !state.deviceSecure) state.toast(ctx.getString(R.string.settings_incognito_lock_unavailable))
+                    else state.authenticate(ctx.getString(R.string.settings_incognito_lock)) { ok -> if (ok) s.incognitoLock = on }
+                }
+                ToggleRow(stringResource(R.string.settings_incognito_hide), stringResource(R.string.settings_incognito_hide_hint), s.incognitoHide) { s.incognitoHide = it }
+                SectionTitle(stringResource(R.string.site_permissions))
+                ToggleRow(stringResource(R.string.settings_ask_camera), null, s.askCamera) { s.askCamera = it }
+                ToggleRow(stringResource(R.string.settings_ask_microphone), null, s.askMicrophone) { s.askMicrophone = it }
+                ToggleRow(stringResource(R.string.settings_ask_location), stringResource(R.string.settings_ask_hint), s.askLocation) { s.askLocation = it }
+                SitePermissionsList(state)
                 SectionTitle(stringResource(R.string.settings_filter_lists))
                 // Odczyt liczników subskrybuje zmiany – po pobraniu lub usunięciu listy wiersze się odświeżają.
                 val counts = state.adBlocker.counts
@@ -511,6 +505,13 @@ fun SettingsScreen(
                 ToggleRow(stringResource(R.string.settings_restore_tabs), null, s.restoreTabs) { s.restoreTabs = it }
                 ToggleRow(stringResource(R.string.settings_links_in_background), stringResource(R.string.settings_links_in_background_hint), s.linksInBackground) { s.linksInBackground = it }
                 ToggleRow(stringResource(R.string.settings_confirm_close_all), null, s.confirmCloseAll) { s.confirmCloseAll = it }
+                ChipsRow(
+                    stringResource(R.string.settings_auto_close),
+                    listOf(0, 7, 30, 90).map { d ->
+                        d.toString() to if (d == 0) stringResource(R.string.settings_auto_close_never) else pluralStringResource(R.plurals.settings_auto_close_days, d, d)
+                    },
+                    s.autoCloseDays.toString(),
+                ) { s.autoCloseDays = it.toInt() }
                 ToggleRow(stringResource(R.string.settings_ask_download), stringResource(R.string.settings_ask_download_hint), s.askDownload) { s.askDownload = it }
                 Text(
                     stringResource(R.string.settings_tabs_swipe_hint),
@@ -549,17 +550,7 @@ fun SettingsScreen(
 
 
             }
-            "backup" -> {
-                ClickRow(stringResource(R.string.settings_backup_export), stringResource(R.string.settings_backup_export_hint)) { exportLauncher.launch("OpenExplorer-kopia.json") }
-                ClickRow(stringResource(R.string.settings_backup_import)) { importLauncher.launch(arrayOf("application/json", "*/*")) }
-                Text(
-                    stringResource(R.string.settings_backup_passwords_hint),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-
-
-            }
+            "backup" -> BackupPage(state)
             "updates" -> {
                 ToggleRow(stringResource(R.string.settings_auto_update), stringResource(R.string.settings_auto_update_hint), s.autoUpdate) {
                     s.autoUpdate = it
@@ -636,7 +627,7 @@ fun SettingsScreen(
                     state.newTab("https://paypal.me/AdamRedzikowski")
                     onBack()
                 }
-                ClickRow(stringResource(R.string.settings_reset_all)) { s.resetAll(); state.applySettingsToAll(); state.snack(ctx.getString(R.string.settings_reset_done)) }
+                ClickRow(stringResource(R.string.settings_reset_all)) { resetAllConfirm = true }
 
             }
         }
@@ -713,32 +704,76 @@ fun SettingsScreen(
         )
     }
 
-    if (clearDialog) {
-        var cache by remember { mutableStateOf(true) }
-        var cookies by remember { mutableStateOf(false) }
-        var history by remember { mutableStateOf(true) }
-        var storage by remember { mutableStateOf(false) }
+    if (resetAllConfirm) {
         AlertDialog(
-            onDismissRequest = { clearDialog = false },
-            title = { Text(stringResource(R.string.settings_clear_title)) },
-            text = {
-                Column {
-                    CheckRow(stringResource(R.string.settings_clear_cache), cache) { cache = it }
-                    CheckRow(stringResource(R.string.settings_clear_history), history) { history = it }
-                    CheckRow(stringResource(R.string.settings_clear_cookies), cookies) { cookies = it }
-                    CheckRow(stringResource(R.string.settings_clear_storage), storage) { storage = it }
-                }
-            },
+            onDismissRequest = { resetAllConfirm = false },
+            title = { Text(stringResource(R.string.settings_reset_all_title)) },
+            text = { Text(stringResource(R.string.settings_reset_all_text)) },
             confirmButton = {
                 TextButton(onClick = {
-                    state.clearData(cache, cookies, history, storage)
-                    clearDialog = false
-                    state.snack(ctx.getString(R.string.settings_data_cleared))
-                }) { Text(stringResource(R.string.library_clear)) }
+                    resetAllConfirm = false
+                    s.resetAll()
+                    state.applySettingsToAll()
+                    state.snack(ctx.getString(R.string.settings_reset_done))
+                }) { Text(stringResource(R.string.settings_restore)) }
             },
-            dismissButton = { TextButton(onClick = { clearDialog = false }) { Text(stringResource(R.string.common_cancel)) } },
+            dismissButton = { TextButton(onClick = { resetAllConfirm = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
+
+    if (clearDialog) ClearDataDialog(state) { clearDialog = false }
+}
+
+/** Na co użytkownik zgodził się przy przywracaniu. */
+internal class ImportChoice(val scripts: Boolean, val weaken: Boolean, val passwords: Boolean, val history: Boolean)
+
+/** Co zmieni kopia. Skrypty i słabsze zabezpieczenia wymagają osobnej zgody (domyślnie odznaczone). */
+@Composable
+internal fun ImportDialog(info: BackupSummary, onDismiss: () -> Unit, onImport: (ImportChoice) -> Unit) {
+    var passwords by remember { mutableStateOf(info.passwords > 0) }
+    var history by remember { mutableStateOf(info.history > 0) }
+    var scripts by remember { mutableStateOf(false) }
+    var weaken by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.import_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.import_summary, info.tiles, info.bookmarks, info.containers, info.sites))
+                info.search?.let { Text(stringResource(R.string.import_search, it), Modifier.padding(top = 8.dp)) }
+                if (info.passwords > 0) CheckRow(stringResource(R.string.import_passwords, info.passwords), passwords) { passwords = it }
+                if (info.history > 0) CheckRow(stringResource(R.string.import_history, info.history), history) { history = it }
+                if (info.hasScripts) {
+                    CheckRow(stringResource(R.string.import_scripts), scripts) { scripts = it }
+                    val hosts = info.scriptHosts.take(5).joinToString() + if (info.scriptHosts.size > 5) "…" else ""
+                    Text(
+                        if (hosts.isEmpty()) stringResource(R.string.import_scripts_links) else stringResource(R.string.import_scripts_hint, hosts),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (info.weakened.isNotEmpty()) {
+                    CheckRow(stringResource(R.string.import_weaken), weaken) { weaken = it }
+                    Text(
+                        info.weakened.map { stringResource(protectionName(it)) }.joinToString("\n") { "• $it" },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onImport(ImportChoice(scripts, weaken, passwords, history)) }) { Text(stringResource(R.string.settings_restore)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
+}
+
+private fun protectionName(key: String): Int = when (key) {
+    "ad_block" -> R.string.settings_ad_block
+    "https_only" -> R.string.settings_https_only
+    "safe_browsing" -> R.string.settings_safe_browsing
+    "block_popups" -> R.string.settings_block_popups
+    "third_party_cookies" -> R.string.settings_third_party_cookies
+    "incognito_lock" -> R.string.settings_incognito_lock
+    "incognito_hide" -> R.string.settings_incognito_hide
+    else -> R.string.settings_do_not_track
 }
 
 @Composable
@@ -771,14 +806,6 @@ private fun CategoryRow(page: SettingsPage, onClick: () -> Unit) {
             Text(page.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun CheckRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(value, onChange)
-        Text(label)
     }
 }
 

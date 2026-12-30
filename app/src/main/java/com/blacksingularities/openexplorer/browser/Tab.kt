@@ -18,6 +18,8 @@ class Tab(
     val parentId: Long? = null,
     /** Kontener karty (osobny profil WebView); puste = domyślny profil. Karty incognito nie mają kontenera. */
     val containerId: String = "",
+    /** Klucz pliku z historią karty ([TabStates]). */
+    val key: String = java.util.UUID.randomUUID().toString().replace("-", ""),
 ) {
     var url by mutableStateOf(url)
     var title by mutableStateOf(title)
@@ -54,6 +56,9 @@ class Tab(
     /** Adres http://, który „Tylko HTTPS” zamienił na https:// – do czasu wczytania strony. */
     var upgradedFrom: String? = null
 
+    /** [upgradedFrom] pochodzi z adresu wpisanego bez protokołu, a nie z linku http://. */
+    var typedAddress = false
+
     /** Połączenie z menedżerem haseł w bieżącym dokumencie (główna ramka) i jego domena. */
     var passReply: androidx.webkit.JavaScriptReplyProxy? = null
     var passHost: String? = null
@@ -64,7 +69,43 @@ class Tab(
     var autoFilled = false
     var container: SwipeRefreshLayout? = null
 
-    val secure: Boolean get() = url.startsWith("https://")
+    /** W karcie otwarto stronę zapisaną offline – tylko takie karty mają dostęp do plików. */
+    var fileAccess = false
+
+    /** Strona działa mimo błędnego certyfikatu (użytkownik wybrał „Kontynuuj”) – połączenie nie jest bezpieczne. */
+    var certError by mutableStateOf(false)
+
+    /** Kanał plików tworzonych przez stronę w głównej ramce ([PageFiles]). */
+    var fileReply: androidx.webkit.JavaScriptReplyProxy? = null
+    var fileScriptAtStart = false
+
+    /** Karta przypięta: na początku listy, bez zamykania zbiorczego i automatycznego. */
+    var pinned by mutableStateOf(false)
+    /** Nazwa grupy kart; pusta = bez grupy. */
+    var group by mutableStateOf("")
+    /** Kiedy ostatnio oglądano kartę (czas systemowy, przeżywa restart). */
+    var usedAt = System.currentTimeMillis()
+    /** Historia karty zmieniła się od ostatniego zapisu na dysk. */
+    var stateDirty = false
+
+    /** Strona się nie wczytała – zamiast niej widać ekran błędu. */
+    var error by mutableStateOf<PageError?>(null)
+
+    /** Zapisany stan uśpionej karty (historia wstecz/dalej i przewinięcie); WebView powstanie od nowa po powrocie. */
+    var savedState: android.os.Bundle? = null
+
+    /** Kiedy ostatnio karta była na ekranie (zegar od uruchomienia telefonu). */
+    var lastShown = 0L
+
+    /** Strona dwa razy z rzędu zatrzymała przeglądarkę – zamiast niej widać komunikat z przyciskiem. */
+    var crashed by mutableStateOf(false)
+    var crashUrl: String? = null
+    var crashTime = 0L
+
+    /** Skrypt Global Privacy Control wstrzykiwany na początku dokumentu (null = wyłączony). */
+    var gpcScript: androidx.webkit.ScriptHandler? = null
+
+    val secure: Boolean get() = url.startsWith("https://") && !certError
 
     val host: String
         get() = runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull() ?: url

@@ -36,7 +36,10 @@ class Settings(context: Context) {
         val read: (String, T) -> T,
         val write: SharedPreferences.Editor.(String, T) -> Unit,
     ) : ReadWriteProperty<Any?, T> {
-        val state = mutableStateOf(read(key, default))
+        val state = mutableStateOf(load())
+
+        /** Wartość innego typu (np. z uszkodzonej kopii) nie może zatrzymać uruchamiania aplikacji. */
+        fun load(): T = runCatching { read(key, default) }.getOrDefault(default)
 
         init {
             all += this
@@ -157,6 +160,16 @@ class Settings(context: Context) {
     var hideCookieBanners by b("hide_cookie_banners", true)
     var cosmeticFilter by b("cosmetic_filter", true)
     var blockAutoplay by b("block_autoplay", false)
+    /** Czy strony mogą prosić o dostęp; wyłączone = odmowa bez pytania (zgoda dana jednej stronie nadal działa). */
+    var askCamera by b("ask_camera", true)
+    var askMicrophone by b("ask_microphone", true)
+    var askLocation by b("ask_location", true)
+    /** Powrót do kart incognito wymaga odcisku palca albo blokady ekranu. */
+    var incognitoLock by b("incognito_lock", false)
+    /** Karty incognito niewidoczne w ostatnich aplikacjach i na zrzutach ekranu. */
+    var incognitoHide by b("incognito_hide", true)
+    /** Zgody na lokalizację pamięta przeglądarka, a nie WebView – stare już usunięto. */
+    var locationMoved by b("location_moved", false)
     var filtersUpdated by l("filters_updated", 0L)
 
     // Treści
@@ -172,6 +185,12 @@ class Settings(context: Context) {
     var restoreTabs by b("restore_tabs", true)
     var linksInBackground by b("links_in_background", false)
     var confirmCloseAll by b("confirm_close_all", true)
+    /** Zamykanie kart nieoglądanych od tylu dni; 0 = nigdy. */
+    var autoCloseDays by i("auto_close_days", 0)
+
+    // Zakładki
+    /** new / old / title / site */
+    var bookmarkSort by s("bookmark_sort", "new")
 
     // Pobieranie
     var askDownload by b("ask_download", true)
@@ -202,15 +221,18 @@ class Settings(context: Context) {
     /** Wszystkie ustawienia jako JSON (kopia zapasowa). */
     fun export(): JSONObject = JSONObject().also { o -> sp.all.forEach { (k, v) -> o.put(k, v) } }
 
+    /** Bieżąca wartość ustawienia o kluczu [key] (null – nie ma takiego). */
+    fun value(key: String): Any? = all.firstOrNull { it.key == key }?.state?.value
+
+    /** Przywraca znane ustawienia; wartości złego typu i niedozwolone adresy są pomijane. */
     fun import(o: JSONObject) {
         val e = sp.edit()
-        for (k in o.keys()) {
-            when (val v = o.get(k)) {
-                is Boolean -> e.putBoolean(k, v)
-                is Int -> if (k in LONG_KEYS) e.putLong(k, v.toLong()) else e.putInt(k, v)
-                is Long -> e.putLong(k, v)
-                is Number -> e.putLong(k, v.toLong())
-                is String -> e.putString(k, v)
+        all.forEach { p ->
+            when (val v = BackupImport.coerce(p.key, p.default, o.opt(p.key))) {
+                is Boolean -> e.putBoolean(p.key, v)
+                is Int -> e.putInt(p.key, v)
+                is Long -> e.putLong(p.key, v)
+                is String -> e.putString(p.key, v)
             }
         }
         e.commit()
@@ -224,10 +246,6 @@ class Settings(context: Context) {
 
     @Suppress("UNCHECKED_CAST")
     private fun reload() {
-        all.forEach { p -> (p as Pref<Any?>).state.value = p.read(p.key, p.default) }
-    }
-
-    private companion object {
-        val LONG_KEYS = setOf("wallpaper_version", "accent", "home_wallpaper_color", "filters_updated", "last_update_check")
+        all.forEach { p -> (p as Pref<Any?>).state.value = p.load() }
     }
 }

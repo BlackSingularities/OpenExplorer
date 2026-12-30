@@ -37,7 +37,18 @@ data class Bookmark(
 )
 
 /** Karta zapisana w sesji (albo ostatnio zamknięta); [container] – id kontenera, puste = bez kontenera. */
-data class SavedTab(val url: String, val title: String, val container: String = "")
+data class SavedTab(
+    val url: String,
+    val title: String,
+    val container: String = "",
+    val pinned: Boolean = false,
+    /** Nazwa grupy; pusta = bez grupy. */
+    val group: String = "",
+    /** Kiedy ostatnio oglądano kartę (czas systemowy); 0 = nie wiadomo. */
+    val usedAt: Long = 0L,
+    /** Klucz pliku z historią karty. */
+    val key: String = "",
+)
 
 /** Wyjątki dla jednej domeny. */
 data class SiteRule(
@@ -107,6 +118,13 @@ class Store(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pending = HashMap<String, Job>()
 
+    /** Zapisy plików po kolei – dwa naraz pisałyby do tego samego pliku tymczasowego. */
+    private val fileWrites = Dispatchers.IO.limitedParallelism(1)
+    private val files = HashMap<String, SafeFile>()
+
+    /** Wywoływane w tle, gdy danych nie udało się zapisać (np. brak miejsca). */
+    var onSaveError: (() -> Unit)? = null
+
     private val db = Room.databaseBuilder(context, AppDatabase::class.java, "openexplorer.db").build()
     private val historyDao = db.history()
 
@@ -118,13 +136,16 @@ class Store(context: Context) {
     val downloads: SnapshotStateList<Long> = mutableStateListOf()
     val sites = androidx.compose.runtime.mutableStateMapOf<String, SiteRule>()
     val containers: SnapshotStateList<Container> = mutableStateListOf()
+    /** Zgody i odmowy stron (kamera, mikrofon, lokalizacja…) według dokładnej domeny. */
+    val permissions = androidx.compose.runtime.mutableStateMapOf<String, SitePermissions>()
 
     init {
         val t = readArray("tiles")
         if (t == null) tiles.addAll(defaultTiles(deviceLanguage())) else tiles.addAll(t.objects().map { it.toTile() })
         readArray("bookmarks")?.objects()?.forEach { bookmarks += it.toBookmark() }
         readArray("sites")?.objects()?.forEach { o -> SiteRule.fromJson(o)?.let { sites[it.host] = it } }
-        readArray("downloads")?.let { a -> for (i in 0 until a.length()) downloads += a.getLong(i) }
+        readArray("downloads")?.let { a -> for (i in 0 until a.length()) a.optLong(i, -1).takeIf { it >= 0 }?.let { downloads += it } }
+        readArray("permissions")?.objects()?.forEach { o -> SitePermissions.fromJson(o)?.let { permissions[it.host] = it } }
         readArray("containers")?.let { containers.addAll(containersFromJson(it)) }
         migrateHistory()
     }
@@ -177,6 +198,27 @@ class Store(context: Context) {
         saveBookmarks()
     }
 
+    fun removeBookmarks(ids: Set<String>) {
+        bookmarks.removeAll { it.id in ids }
+        saveBookmarks()
+    }
+
+    fun renameFolder(from: String, to: String) {
+        val renamed = BookmarkFolders.rename(bookmarks.toList(), from, to)
+        bookmarks.clear()
+        bookmarks.addAll(renamed)
+        saveBookmarks()
+    }
+
+    /** Dołącza zakładki o adresach, których jeszcze nie ma. Wynik to liczba dodanych. */
+    fun addBookmarks(list: List<Bookmark>): Int {
+        val known = bookmarks.map { it.url }.toHashSet()
+        val added = list.filter { known.add(it.url) }
+        bookmarks.addAll(added)
+        if (added.isNotEmpty()) saveBookmarks()
+        return added.size
+    }
+
     private fun saveBookmarks() = write("bookmarks") { JSONArray(bookmarks.map { it.toJson() }) }
 
     // Historia
@@ -200,6 +242,23 @@ class Store(context: Context) {
             historyDao.clear()
             File(dir, "history.json").delete()
         }
+    }
+
+    fun clearHistorySince(since: Long) {
+        scope.launch(historyWrites) { historyDao.deleteSince(since) }
+    }
+
+    /** Ostatnie adresy domen odwiedzonych od [since] (po dokończeniu zapisów w toku). */
+    suspend fun visitedSince(since: Long): List<String> = withContext(historyWrites) { historyDao.hostsSince(since).map { it.url } }
+
+    /** Historia do pełnej kopii zapasowej. */
+    suspend fun exportHistory(): JSONArray = withContext(historyWrites) {
+        JSONArray(historyDao.latest(HistoryDao.MAX).map { JSONObject().put("url", it.url).put("title", it.title).put("time", it.time) })
+    }
+
+    suspend fun importHistory(a: JSONArray): Int = withContext(historyWrites) {
+        val now = System.currentTimeMillis()
+        historyDao.importBackup(LegacyHistory.parse(a.toString()).filter { it.time in 1..now }.take(HistoryDao.MAX))
     }
 
     /** Najnowsze wpisy zawierające [query] w tytule lub adresie (puste = wszystkie), najwyżej [limit]. */
@@ -251,6 +310,27 @@ class Store(context: Context) {
         saveSites()
     }
 
+    // Uprawnienia stron
+    fun permissionsOf(host: String?): SitePermissions? = host?.let { permissions[SitePermissions.key(it)] }
+
+    fun setPermission(host: String, p: SitePermission, d: Decision) {
+        val key = SitePermissions.key(host).ifEmpty { return }
+        val changed = (permissions[key] ?: SitePermissions(key)).with(p, d)
+        if (changed.values.isEmpty()) permissions.remove(key) else permissions[key] = changed
+        savePermissions()
+    }
+
+    fun forgetPermissions(host: String) {
+        if (permissions.remove(SitePermissions.key(host)) != null) savePermissions()
+    }
+
+    fun clearPermissions() {
+        permissions.clear()
+        savePermissions()
+    }
+
+    private fun savePermissions() = write("permissions") { SitePermissions.listToJson(permissions.values) }
+
     private fun saveSites() = write("sites") { JSONArray(sites.values.map { it.toJson() }) }
 
     /** Najczęściej odwiedzane domeny (do szybkiego dodawania kafelków). */
@@ -270,6 +350,11 @@ class Store(context: Context) {
     fun removeDownload(id: Long) {
         downloads.remove(id)
         write("downloads") { JSONArray(downloads.toList()) }
+    }
+
+    fun clearDownloads() {
+        downloads.clear()
+        write("downloads") { JSONArray() }
     }
 
     // Kontenery kart
@@ -325,22 +410,20 @@ class Store(context: Context) {
         }
     }
 
-    private fun readArray(name: String): JSONArray? = try {
-        val f = File(dir, "$name.json")
-        if (f.exists()) JSONArray(f.readText()) else null
-    } catch (_: Exception) {
-        null
-    }
+    /** Karty, zgody stron i lista pobranych bez poprzedniej wersji – po wyczyszczeniu danych nic nie może zostać obok. */
+    private fun safeFile(name: String) =
+        files.getOrPut(name) { SafeFile(File(dir, "$name.json"), keepPrevious = name !in setOf("session", "downloads", "permissions")) }
+
+    private fun readArray(name: String): JSONArray? = safeFile(name).read { JSONArray(String(it, Charsets.UTF_8)) }
 
     /** Zapis w tle; kolejne zapisy tego samego pliku w krótkim czasie są łączone. */
     private fun write(name: String, debounce: Long = 150, build: () -> JSONArray) {
         val json = build().toString()
         pending[name]?.cancel()
-        pending[name] = scope.launch {
+        val file = safeFile(name)
+        pending[name] = scope.launch(fileWrites) {
             delay(debounce)
-            val tmp = File(dir, "$name.json.tmp")
-            tmp.writeText(json)
-            tmp.renameTo(File(dir, "$name.json"))
+            runCatching { file.write(json.toByteArray()) }.onFailure { onSaveError?.invoke() }
         }
     }
 

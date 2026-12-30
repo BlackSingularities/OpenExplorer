@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +31,11 @@ class PageTools(
     // ---------- Offline ----------
 
     val offlineDir: File get() = File(context.filesDir, "offline").apply { mkdirs() }
+
+    /** Adres pliku z katalogu stron offline (po rozwinięciu „..” i dowiązań). */
+    fun isOffline(url: String): Boolean = url.startsWith("file:", ignoreCase = true) && runCatching {
+        File(Uri.parse(url).path!!).canonicalFile.parentFile == offlineDir.canonicalFile
+    }.getOrDefault(false)
 
     fun saveOffline() {
         val tab = browser.current ?: return

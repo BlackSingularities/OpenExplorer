@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.ServiceCompat
 import com.blacksingularities.openexplorer.MainActivity
 import com.blacksingularities.openexplorer.R
+import com.blacksingularities.openexplorer.data.SafeFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,10 +36,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -70,6 +73,10 @@ class DownloadTask(
     /** Plik w MediaStore (folder „Pobrane”). */
     var uri by mutableStateOf<String?>(null)
     var finished by mutableLongStateOf(0L)
+    /** Znacznik wersji pliku na serwerze (ETag albo data zmiany) – wznawiamy tylko tę samą wersję. */
+    @Volatile var validator: String? = null
+    /** Plik utworzony przez stronę – nie ma adresu, z którego dałoby się pobrać go ponownie. */
+    var local = false
 
     val host: String get() = runCatching { Uri.parse(url).host }.getOrNull().orEmpty()
     val active: Boolean get() = status == DownloadStatus.RUNNING || status == DownloadStatus.QUEUED
@@ -87,6 +94,7 @@ class DownloadTask(
         .put("mime", mime ?: "").put("ua", userAgent).put("referer", referer ?: "").put("profile", profile ?: "")
         .put("created", created).put("status", status.name).put("done", done).put("total", total)
         .put("uri", uri ?: "").put("error", error ?: "").put("finished", finished)
+        .put("validator", validator ?: "").put("local", local)
 
     companion object {
         fun fromJson(o: JSONObject): DownloadTask? {
@@ -102,6 +110,8 @@ class DownloadTask(
                 uri = o.optString("uri").ifEmpty { null }
                 error = o.optString("error").ifEmpty { null }
                 finished = o.optLong("finished")
+                validator = o.optString("validator").ifEmpty { null }
+                local = o.optBoolean("local")
             }
         }
     }
@@ -126,13 +136,15 @@ class DownloadEngine(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
-    private val file = File(context.filesDir, "data/downloads.json")
+    private val file = SafeFile(File(context.filesDir, "data/downloads.json"), keepPrevious = false)
+    /** Zapisy listy i plików ze stron po kolei. */
+    private val writes = Dispatchers.IO.limitedParallelism(1)
     private val nm = context.getSystemService(NotificationManager::class.java)
     private var lastNotify = 0L
 
     /** Wczytanie listy po starcie aplikacji; przerwane pobierania czekają na wznowienie. */
     fun restore() {
-        val list = runCatching { JSONArray(file.readText()) }.getOrNull() ?: return
+        val list = file.read { JSONArray(String(it, Charsets.UTF_8)) } ?: return
         for (i in 0 until list.length()) {
             val t = DownloadTask.fromJson(list.optJSONObject(i) ?: continue) ?: continue
             if (t.status == DownloadStatus.RUNNING || t.status == DownloadStatus.QUEUED) t.status = DownloadStatus.PAUSED
@@ -205,16 +217,13 @@ class DownloadEngine(private val context: Context) {
     private fun start(task: DownloadTask) {
         task.status = DownloadStatus.RUNNING
         task.error = null
-        // Ciasteczka czytane na głównym wątku (profile WebView tego wymagają).
-        val cookie = runCatching { cookieSource?.invoke(task.url, task.profile) }.getOrNull()
-            ?: if (task.profile == null) runCatching { android.webkit.CookieManager.getInstance().getCookie(task.url) }.getOrNull() else null
         val previous = task.lastJob
         task.job = scope.launch {
             previous?.join()
             var attempt = 0
             while (true) {
                 try {
-                    transfer(task, cookie)
+                    transfer(task)
                     ui { finish(task) }
                     return@launch
                 } catch (e: CancellationException) {
@@ -222,6 +231,9 @@ class DownloadEngine(private val context: Context) {
                 } catch (e: HttpError) {
                     // Błąd serwera (np. 404, 403) – ponawianie nic nie da.
                     ui { fail(task, context.getString(R.string.download_error_http, e.code)) }
+                    return@launch
+                } catch (_: BlockedRedirect) {
+                    ui { fail(task, context.getString(R.string.download_error_redirect)) }
                     return@launch
                 } catch (e: Exception) {
                     attempt++
@@ -238,17 +250,28 @@ class DownloadEngine(private val context: Context) {
 
     private class HttpError(val code: Int) : IOException("HTTP $code")
 
+    /** Przekierowanie na połączenie nieszyfrowane albo adres inny niż http(s). */
+    private class BlockedRedirect : IOException()
+
+    /** Ciasteczka dokładnie dla [url] – czytane na głównym wątku (profile WebView tego wymagają). */
+    private suspend fun cookiesFor(url: String, profile: String?): String? = withContext(Dispatchers.Main) {
+        runCatching { cookieSource?.invoke(url, profile) }.getOrNull()
+            ?: if (profile == null) runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull() else null
+    }
+
     /** Właściwe pobieranie (wątek w tle); dopisuje do pliku, gdy serwer obsługuje wznawianie. */
     @Suppress("BlockingMethodInNonBlockingContext")
-    private suspend fun transfer(task: DownloadTask, cookie: String?) {
+    private suspend fun transfer(task: DownloadTask) {
         var url = URL(task.url)
         var conn: HttpURLConnection
         var redirects = 0
         // Wznowienie od faktycznego rozmiaru pliku (licznik na ekranie może być o chwilę opóźniony).
-        val existing = task.uri?.let { Uri.parse(it) }
-        val offset = existing?.let { fileSize(it) } ?: 0L
+        val existing = task.uri?.let { Uri.parse(it) }?.takeIf { exists(task) }
+        var offset = existing?.let { fileSize(it) } ?: 0L
         // Przekierowania obsługiwane ręcznie – HttpURLConnection nie przechodzi między http i https.
         while (true) {
+            // Osobno dla każdego przekierowania – inna domena nie może dostać ciasteczek poprzedniej.
+            val cookie = cookiesFor(url.toString(), task.profile)
             conn = (url.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
@@ -256,20 +279,35 @@ class DownloadEngine(private val context: Context) {
                 setRequestProperty("User-Agent", task.userAgent)
                 setRequestProperty("Accept-Encoding", "identity")
                 cookie?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
-                task.referer?.let { setRequestProperty("Referer", it) }
-                if (offset > 0) setRequestProperty("Range", "bytes=$offset-")
+                UrlPolicy.referer(task.referer, url)?.let { setRequestProperty("Referer", it) }
+                if (offset > 0) {
+                    setRequestProperty("Range", "bytes=$offset-")
+                    // Gdy plik na serwerze się zmienił, przyjdzie cały od nowa zamiast dalszego ciągu.
+                    task.validator?.let { setRequestProperty("If-Range", it) }
+                }
             }
             val code = conn.responseCode
             if (code in 300..399 && code != 304) {
                 val location = conn.getHeaderField("Location") ?: throw HttpError(code)
                 conn.disconnect()
                 if (++redirects > 8) throw HttpError(code)
-                url = URL(url, location)
+                url = UrlPolicy.redirect(url, location) ?: throw BlockedRedirect()
                 continue
             }
-            if (code == 416 && task.total > 0 && offset >= task.total) {
+            val range = conn.getHeaderField("Content-Range")
+            if (code == 416 && offset > 0) {
                 conn.disconnect()
-                return // Plik już kompletny.
+                if (ResumeRules.complete(offset, task.total, range)) return // Plik już kompletny.
+                offset = 0
+                continue
+            }
+            // Dalszy ciąg innej wersji albo z innego miejsca skleiłby uszkodzony plik – pobieramy od nowa.
+            if (code == HttpURLConnection.HTTP_PARTIAL && offset > 0 &&
+                !ResumeRules.continues(offset, task.total, task.validator, range, validatorOf(conn))
+            ) {
+                conn.disconnect()
+                offset = 0
+                continue
             }
             if (code !in 200..299) {
                 conn.disconnect()
@@ -296,13 +334,16 @@ class DownloadEngine(private val context: Context) {
             }
             val start = if (append) offset else 0L
             val total = if (length >= 0) length + start else -1
+            val version = validatorOf(conn)
+            if (!append || version != null) task.validator = version
             ui {
                 task.done = start
                 task.total = total
+                save()
             }
             // Bez wznowienia plik jest nadpisywany od początku („wt” obcina starą zawartość).
             val out = context.contentResolver.openOutputStream(target, if (append) "wa" else "wt")
-                ?: throw IOException("Brak dostępu do pliku")
+                ?: throw IOException(context.getString(R.string.download_error_file))
             out.use { stream ->
                 conn.inputStream.use { input ->
                     val buf = ByteArray(64 * 1024)
@@ -336,7 +377,7 @@ class DownloadEngine(private val context: Context) {
                     }
                     val final = done
                     ui { task.done = final }
-                    if (total > 0 && final < total) throw IOException("Połączenie przerwane")
+                    if (total > 0 && final < total) throw IOException(context.getString(R.string.download_error_interrupted))
                 }
             }
         } finally {
@@ -344,6 +385,9 @@ class DownloadEngine(private val context: Context) {
             conn.disconnect()
         }
     }
+
+    private fun validatorOf(conn: HttpURLConnection) =
+        ResumeRules.validator(conn.getHeaderField("ETag"), conn.getHeaderField("Last-Modified"))
 
     /** Zamknięcie połączenia w tle (na głównym wątku sieć jest zabroniona). */
     private fun disconnect(task: DownloadTask) {
@@ -431,12 +475,76 @@ class DownloadEngine(private val context: Context) {
 
     private fun save() {
         val snapshot = JSONArray(tasks.filter { !it.incognito }.map { it.toJson() }).toString()
-        scope.launch {
-            runCatching {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, file.name + ".tmp")
-                tmp.writeText(snapshot)
-                tmp.renameTo(file)
+        scope.launch(writes) { runCatching { file.write(snapshot.toByteArray()) } }
+    }
+
+    // ---------- Pliki tworzone przez stronę ----------
+
+    /** Plik zapisywany bez sieci (treść podaje strona). Na liście pobranych pojawia się dopiero gotowy. */
+    fun localFile(name: String, mime: String?, page: String?, incognito: Boolean) = LocalFile(name, mime, page, incognito)
+
+    inner class LocalFile internal constructor(
+        private val name: String, private val mime: String?, private val page: String?, private val incognito: Boolean,
+    ) {
+        private var target: Pair<Uri, String>? = null
+        private var out: OutputStream? = null
+        private var size = 0L
+
+        private fun append(bytes: ByteArray) {
+            val stream = out ?: run {
+                val created = createFile(name, mime).also { target = it }
+                context.contentResolver.openOutputStream(created.first, "wt")?.also { out = it }
+                    ?: throw IOException(context.getString(R.string.download_error_file))
+            }
+            stream.write(bytes)
+            size += bytes.size
+        }
+
+        /** Dopisanie w tle; [done] na głównym wątku. */
+        fun write(bytes: ByteArray, done: (Boolean) -> Unit) = background(done) { append(bytes) }
+
+        fun finish(done: (Boolean) -> Unit) = background(done) { complete() }
+
+        fun writeAll(content: () -> ByteArray?, done: (Boolean) -> Unit) = background(done) {
+            append(content() ?: throw IOException())
+            complete()
+        }
+
+        fun abort() {
+            scope.launch(writes) { discard() }
+        }
+
+        private fun background(done: (Boolean) -> Unit, block: () -> Unit) {
+            scope.launch(writes) {
+                val ok = runCatching(block).onFailure { discard() }.isSuccess
+                ui { done(ok) }
+            }
+        }
+
+        private fun discard() {
+            runCatching { out?.close() }
+            deleteUri(target?.first?.toString())
+            out = null
+            target = null
+        }
+
+        private fun complete() {
+            if (out == null) append(ByteArray(0))
+            out?.close()
+            val (uri, finalName) = target ?: throw IOException()
+            publish(uri)
+            ui {
+                val task = DownloadTask(UUID.randomUUID().toString(), page ?: "blob:", finalName, fixMime(mime, finalName), "", null, null, incognito)
+                task.local = true
+                task.uri = uri.toString()
+                task.done = size
+                task.total = size
+                task.finished = System.currentTimeMillis()
+                task.status = DownloadStatus.DONE
+                tasks.add(0, task)
+                save()
+                notifyFinished(task)
+                onFinished?.invoke(task)
             }
         }
     }

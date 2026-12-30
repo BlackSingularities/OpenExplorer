@@ -12,6 +12,90 @@ object Scripts {
   (document.head || document.documentElement).appendChild(s);
 })();"""
 
+    /** Sygnał Global Privacy Control dla skryptów strony (nagłówek dostaje tylko pierwszy adres). */
+    const val GPC = """
+(function(){
+  function def(name, value){
+    try { Object.defineProperty(Navigator.prototype, name, {get: function(){ return value; }, configurable: true, enumerable: true}); } catch (e) {}
+  }
+  def('globalPrivacyControl', true);
+  def('doNotTrack', '1');
+})();"""
+
+    /** Czy strona gra albo ma niewysłany formularz – takiej karty nie usypiamy. */
+    const val IN_USE = """(function(){
+  function some(q, f){ return Array.prototype.some.call(document.querySelectorAll(q), f); }
+  return some('audio,video', function(m){ return !m.paused && !m.ended && !m.muted; }) ||
+    some('textarea', function(e){ return e.value !== e.defaultValue; }) ||
+    some('input', function(e){ return !/^(hidden|submit|button|reset|image|checkbox|radio)$/i.test(e.type) && e.value !== e.defaultValue; }) ||
+    some('[contenteditable=""],[contenteditable="true"]', function(e){ return e === document.activeElement; });
+})();"""
+
+    /** Kanał, którym strona przekazuje pliki utworzone w przeglądarce (blob:). */
+    const val FILE_BRIDGE = "__oeFileBridge"
+
+    /**
+     * Pliki `blob:` i `data:`. Skrypt pamięta utworzone pliki (także 15 s po unieważnieniu adresu, bo strony robią
+     * to od razu po dotknięciu), ogłasza nazwę z atrybutu `download` i na prośbę aplikacji wysyła treść po kawałku.
+     */
+    const val PAGE_FILES = """
+(function(){
+  var B = window.$FILE_BRIDGE;
+  if (!B || B.oe) return;
+  try { B.oe = 1; } catch (e) {}
+  function post(o){ try { B.postMessage(JSON.stringify(o)); } catch (e) {} }
+  var blobs = new Map(), sends = {};
+  try {
+    var create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    URL.createObjectURL = function(o){
+      var u = create.apply(URL, arguments);
+      if (o instanceof Blob) blobs.set(u, o);
+      return u;
+    };
+    URL.revokeObjectURL = function(u){
+      if (blobs.has(String(u))) setTimeout(function(){ blobs.delete(String(u)); }, 15000);
+      return revoke.apply(URL, arguments);
+    };
+  } catch (e) {}
+  function announce(a){
+    try {
+      var u = a.href;
+      if (typeof u !== 'string' || !/^(blob|data):/i.test(u)) return;
+      post({t: 'name', url: u.length > 300 ? u.length + ':' + u.slice(0, 200) : u, name: (a.getAttribute('download') || '').slice(0, 300)});
+    } catch (e) {}
+  }
+  try {
+    var P = HTMLAnchorElement.prototype, click = P.click, dispatch = P.dispatchEvent;
+    P.click = function(){ announce(this); return click.apply(this, arguments); };
+    P.dispatchEvent = function(e){ if (e && e.type === 'click') announce(this); return dispatch.apply(this, arguments); };
+  } catch (e) {}
+  document.addEventListener('click', function(e){
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (a) announce(a);
+  }, true);
+  function begin(url, id){
+    var src = blobs.has(url) ? Promise.resolve(blobs.get(url)) : fetch(url).then(function(r){ return r.blob(); });
+    src.then(function(blob){
+      var pos = 0;
+      sends[id] = function(){
+        if (pos >= blob.size) { delete sends[id]; post({t: 'end', id: id}); return; }
+        var r = new FileReader();
+        r.onload = function(){ var s = String(r.result); post({t: 'data', id: id, b: s.slice(s.indexOf(',') + 1)}); };
+        r.onerror = function(){ delete sends[id]; post({t: 'error', id: id}); };
+        r.readAsDataURL(blob.slice(pos, pos + 524288));
+        pos += 524288;
+      };
+      post({t: 'start', id: id, size: blob.size});
+    }).catch(function(){ post({t: 'error', id: id}); });
+  }
+  B.addEventListener('message', function(e){
+    var o; try { o = JSON.parse(e.data); } catch (x) { return; }
+    if (o.t === 'get') begin(o.url, o.id);
+    else if (o.t === 'next' && sends[o.id]) sends[o.id]();
+  });
+  if (window === window.top) post({t: 'hello'});
+})();"""
+
     /** Odblokowanie powiększania na stronach, które je wyłączają. */
     const val FORCE_ZOOM = """
 (function(){
@@ -56,8 +140,7 @@ object Scripts {
 
     const val SOURCE = """(function(){
   var d = document.doctype, t = '';
-  if (d) t = '<!DOCTYPE ' + d.name + (d.publicId ? ' PUBLIC "' + d.publicId + '"' : '') + (d.systemId ? ' "' + d.systemId + '"' : '') + '>
-';
+  if (d) t = '<!DOCTYPE ' + d.name + (d.publicId ? ' PUBLIC "' + d.publicId + '"' : '') + (d.systemId ? ' "' + d.systemId + '"' : '') + '>\n';
   return t + document.documentElement.outerHTML;
 })();"""
 

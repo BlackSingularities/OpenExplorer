@@ -135,23 +135,30 @@ fun StrengthMeter(password: String, modifier: Modifier = Modifier) {
 
 /**
  * Kopiowanie hasła: schowek oznaczony jako poufny (klawiatura i podgląd systemu go nie pokażą)
- * i czyszczony po minucie.
+ * i czyszczony po minucie (gdy aplikacja jest wtedy w tle – po powrocie do niej).
  */
 fun copySecret(ctx: Context, text: String) {
     val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
     val clip = ClipData.newPlainText(SECRET_LABEL, text)
     clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     cm.setPrimaryClip(clip)
-    Handler(Looper.getMainLooper()).postDelayed({
-        runCatching {
-            val cur = cm.primaryClip
-            if (Build.VERSION.SDK_INT >= 28 && cur?.description?.label == SECRET_LABEL && cur.getItemAt(0)?.text?.toString() == text) {
-                cm.clearPrimaryClip()
-            }
-        }
-    }, 60_000)
+    Handler(Looper.getMainLooper()).postDelayed({ clearExpiredSecret(ctx.applicationContext) }, SECRET_TTL)
 }
 
+/**
+ * Czyści skopiowane hasło starsze niż minuta. Od Androida 10 aplikacja w tle nie ma dostępu do schowka,
+ * dlatego jest wołane także po powrocie do aplikacji. Samego opisu schowka system nie zgłasza jako odczytu.
+ */
+fun clearExpiredSecret(ctx: Context) {
+    runCatching {
+        val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
+        val desc = cm.primaryClipDescription ?: return
+        if (desc.label?.toString() != SECRET_LABEL || System.currentTimeMillis() - desc.timestamp < SECRET_TTL - 1000) return
+        if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+    }
+}
+
+private const val SECRET_TTL = 60_000L
 private const val SECRET_LABEL = "OpenExplorer – hasło"
 
 @Composable
@@ -254,7 +261,7 @@ fun SavePasswordSheet(state: BrowserState) {
     ) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SiteLogo(p.origin, p.host, 0L, "auto", "", "hd", false, Modifier.size(40.dp), RoundedCornerShape(12.dp))
+                SiteLogo(p.origin, p.host, 0L, "auto", "", "local", false, Modifier.size(40.dp), RoundedCornerShape(12.dp))
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(stringResource(if (update) R.string.passwords_update_title else R.string.passwords_save_title), style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold)

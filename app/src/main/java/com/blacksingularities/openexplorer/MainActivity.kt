@@ -58,15 +58,18 @@ import androidx.lifecycle.lifecycleScope
 import com.blacksingularities.openexplorer.R
 import com.blacksingularities.openexplorer.browser.BrowserHost
 import com.blacksingularities.openexplorer.browser.BrowserState
+import com.blacksingularities.openexplorer.browser.UrlPolicy
 import com.blacksingularities.openexplorer.ui.BookmarksScreen
 import com.blacksingularities.openexplorer.ui.BrowserDialogs
 import com.blacksingularities.openexplorer.ui.BrowserScreen
 import com.blacksingularities.openexplorer.ui.DownloadsScreen
 import com.blacksingularities.openexplorer.ui.HistoryScreen
+import com.blacksingularities.openexplorer.ui.IncognitoLock
 import com.blacksingularities.openexplorer.ui.MenuSheet
 import com.blacksingularities.openexplorer.ui.OpenExplorerTheme
 import com.blacksingularities.openexplorer.ui.SettingsScreen
 import com.blacksingularities.openexplorer.ui.TabsScreen
+import com.blacksingularities.openexplorer.ui.clearExpiredSecret
 import com.blacksingularities.openexplorer.ui.formatSize
 import com.blacksingularities.openexplorer.ui.isDark
 import com.blacksingularities.openexplorer.update.UpdateState
@@ -74,6 +77,7 @@ import com.blacksingularities.openexplorer.update.Updater
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import com.blacksingularities.openexplorer.ui.CompactDims
 import com.blacksingularities.openexplorer.ui.LocalDims
@@ -185,7 +189,9 @@ class MainActivity : ComponentActivity(), BrowserHost {
                                 "history" -> HistoryScreen(state, back) { openFromLibrary(it) }
                                 "downloads" -> DownloadsScreen(state, back)
                                 "offline" -> OfflineScreen(state, back) { openFromLibrary(it) }
-                                else -> BrowserScreen(
+                                else -> if (state.currentLocked) {
+                                    IncognitoLock({ state.unlockIncognito() }, { state.leaveIncognito() }) { state.closeIncognito() }
+                                } else BrowserScreen(
                                     state,
                                     editTiles = editTiles,
                                     onEditTiles = { editTiles = it },
@@ -194,10 +200,10 @@ class MainActivity : ComponentActivity(), BrowserHost {
                                 )
                             }
                         }
-                        if (menuOpen) {
+                        if (menuOpen && !state.currentLocked) {
                             MenuSheet(state, { menuOpen = false }, { if (it == "exit") exitBrowser() else screen = it }) { editTiles = true }
                         }
-                        state.source.view?.let { com.blacksingularities.openexplorer.ui.SourceScreen(state, it) }
+                        if (!state.currentLocked) state.source.view?.let { com.blacksingularities.openexplorer.ui.SourceScreen(state, it) }
                         BrowserDialogs(state)
                         UpdateBanner(
                             updater,
@@ -217,9 +223,11 @@ class MainActivity : ComponentActivity(), BrowserHost {
                     }
                 }
                 LaunchedEffect(state.fullscreen) { setFullscreenBars(state.fullscreen != null) }
-                // Ekran haseł nie trafia na zrzuty ekranu ani do podglądu ostatnich aplikacji.
-                LaunchedEffect(screen) {
-                    if (screen == "passwords") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                // Hasła i karty incognito nie trafiają na zrzuty ekranu ani do podglądu ostatnich aplikacji.
+                val secret = screen == "passwords" || s.incognitoHide &&
+                    (tab?.incognito == true || screen == "tabs" && state.tabs.any { it.incognito })
+                SideEffect {
+                    if (secret) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
             }
@@ -230,6 +238,7 @@ class MainActivity : ComponentActivity(), BrowserHost {
         when {
             menuOpen -> menuOpen = false
             screen != "browser" -> screen = "browser"
+            state.currentLocked -> moveTaskToBack(true)
             editTiles -> editTiles = false
             state.back() -> Unit
             else -> moveTaskToBack(true)
@@ -357,12 +366,15 @@ class MainActivity : ComponentActivity(), BrowserHost {
             else -> null
         }
         if (text.isNullOrBlank()) return
+        // Aktywność może otworzyć każda aplikacja: przez VIEW tylko strony http(s) i własne strony offline (skrót na ekranie głównym).
+        val offline = intent.action == Intent.ACTION_VIEW && state.tools.isOffline(text)
+        if (intent.action == Intent.ACTION_VIEW && !offline && !UrlPolicy.isWeb(text)) return
         screen = "browser"
         // Adres z udostępnionego tekstu (np. „Zobacz https://…”).
-        val url = Regex("https?://\\S+").find(text)?.value ?: text
+        val url = if (offline) text else state.resolveExternal(Regex("https?://\\S+").find(text)?.value ?: text)
         val cur = state.current
-        if (cur != null && cur.showHome && cur.url.isEmpty() && !cur.incognito) state.navigate(url, cur)
-        else state.newTab(state.resolveInput(url))
+        if (cur != null && cur.showHome && cur.url.isEmpty() && !cur.incognito) state.load(cur, url)
+        else state.newTab(url)
     }
 
     private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -413,6 +425,8 @@ class MainActivity : ComponentActivity(), BrowserHost {
 
     override fun isDarkTheme(): Boolean = darkTheme
 
+    override val deviceSecure: Boolean get() = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+
     override fun showScreen(name: String) {
         menuOpen = false
         screen = name
@@ -461,6 +475,12 @@ class MainActivity : ComponentActivity(), BrowserHost {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Dostęp do schowka wraca dopiero z aktywnym oknem.
+        if (hasFocus) clearExpiredSecret(this)
+    }
+
     override fun onPause() {
         super.onPause()
         Updater.foreground = false
@@ -470,12 +490,22 @@ class MainActivity : ComponentActivity(), BrowserHost {
     override fun onStop() {
         super.onStop()
         stoppedAt = System.currentTimeMillis()
+        // Wybór pliku dla strony i pytanie systemu o uprawnienie to nie wyjście z aplikacji.
+        if (fileCallback == null && permissionCallback == null) lockIncognito()
+    }
+
+    private fun lockIncognito() {
+        state.lockIncognito()
+        if (state.currentLocked) menuOpen = false
     }
 
     override fun onStart() {
         super.onStart()
         // Hasła zostają odblokowane przy krótkich wyjściach (np. wybór pliku), ale nie po dłuższej nieobecności.
-        if (stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30_000L) state.passwordsUnlocked = false
+        if (stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30_000L) {
+            state.passwordsUnlocked = false
+            lockIncognito()
+        }
     }
 
     override fun onResume() {
@@ -485,6 +515,11 @@ class MainActivity : ComponentActivity(), BrowserHost {
         updater.clearNotification()
         updater.resumePendingInstall()
         autoCheck()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::state.isInitialized) state.onTrimMemory(level)
     }
 
     override fun onDestroy() {

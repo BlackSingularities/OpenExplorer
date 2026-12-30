@@ -64,22 +64,42 @@ class SourceViewer(private val browser: BrowserState) {
     private fun decodeJs(raw: String?): String =
         runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: ""
 
+    /** Ciasteczka dokładnie dla [url]; wywoływane z wątku pobierania, czytane na głównym (wymóg profili WebView). */
+    private fun cookiesFor(view: SourceView, url: String): String? {
+        if (view.incognito) return null
+        val task = java.util.concurrent.FutureTask { runCatching { browser.cookiesOf(view.profile)?.getCookie(url) }.getOrNull() }
+        main.post(task)
+        return task.get()
+    }
+
+    /** Połączenie po przekierowaniach; każda domena dostaje tylko własne ciasteczka. */
+    private fun open(view: SourceView, ua: String): java.net.HttpURLConnection {
+        var url = java.net.URL(view.url)
+        var hops = 0
+        while (true) {
+            val conn = url.openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", ua)
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+            cookiesFor(view, url.toString())?.takeIf { it.isNotBlank() }?.let { conn.setRequestProperty("Cookie", it) }
+            val location = if (conn.responseCode in 300..399) conn.getHeaderField("Location") else null
+            // Bez dozwolonego przekierowania pokazujemy odpowiedź taką, jaka przyszła.
+            url = location?.takeIf { hops++ < 8 }?.let { UrlPolicy.redirect(url, it) } ?: return conn
+            conn.disconnect()
+        }
+    }
+
     private fun fetch(view: SourceView, ua: String) {
         val url = view.url
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             view.serverError = browser.str(R.string.source_http_only)
             return
         }
-        val cookies = if (view.incognito) null else runCatching { browser.cookiesOf(view.profile)?.getCookie(url) }.getOrNull()
         Thread {
             val result = runCatching {
-                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 20_000
-                conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", ua)
-                conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-                if (!cookies.isNullOrBlank()) conn.setRequestProperty("Cookie", cookies)
+                val conn = open(view, ua)
                 try {
                     val code = conn.responseCode
                     val stream = if (code >= 400) conn.errorStream else conn.inputStream

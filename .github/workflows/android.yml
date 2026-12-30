@@ -5,22 +5,65 @@ on:
   push:
     tags: ['v*']
 
+# Prawo zapisu ma tylko zadanie publikujące wydanie.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Testy uruchamiają kod zależności, więc nie mają dostępu do klucza podpisu.
+  test:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Testy jednostkowe
+        run: gradle :app:testGithubDebugUnitTest --stacktrace
+
+      # Lint tylko jako raport – nie blokuje wydania (abortOnError = false w build.gradle.kts).
+      - name: Lint
+        run: gradle :app:lintGithubDebug --stacktrace
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: lint-raport
+          path: app/build/reports/lint-results-githubDebug.*
+          if-no-files-found: ignore
+
+      # Schemat bazy do dodania w repozytorium, gdy się zmieni (potrzebny do testów migracji).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: schemat-bazy
+          path: app/schemas
+          if-no-files-found: ignore
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.ver.outputs.name }}
+      base: ${{ steps.ver.outputs.base }}
     env:
       KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Wersja
         id: ver
@@ -31,34 +74,22 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.14.3'
+          # Podpisywane wydanie nie korzysta z pamięci zapisanej przez inne zadania.
+          cache-disabled: true
 
       - name: Klucz podpisu
         if: env.KEYSTORE_B64 != ''
         run: |
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
           echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
-
-      - name: Testy jednostkowe
-        run: gradle :app:testGithubDebugUnitTest --stacktrace
-
-      # Lint tylko jako raport – nie blokuje wydania (abortOnError = false w build.gradle.kts).
-      - name: Lint
-        run: gradle :app:lintGithubDebug --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lint-raport
-          path: app/build/reports/lint-results-githubDebug.*
-          if-no-files-found: ignore
 
       - name: Budowanie APK
         env:
@@ -77,16 +108,31 @@ jobs:
       - name: Przygotowanie pliku
         run: cp app/build/outputs/apk/github/release/app-github-release.apk "OpenExplorer-${{ steps.ver.outputs.name }}.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: OpenExplorer-${{ steps.ver.outputs.name }}
           path: OpenExplorer-${{ steps.ver.outputs.name }}.apk
 
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: OpenExplorer-${{ needs.build.outputs.name }}
+
       - name: Publikacja wydania
         env:
           GH_TOKEN: ${{ github.token }}
-          NAME: ${{ steps.ver.outputs.name }}
-          BASE: ${{ steps.ver.outputs.base }}
+          NAME: ${{ needs.build.outputs.name }}
+          BASE: ${{ needs.build.outputs.base }}
         run: |
           TAG="v$NAME"
           NOTES=$(awk -v version="$BASE" '$0 == "## " version { found=1; next } found && /^## / { exit } found { print }' CHANGELOG.md)

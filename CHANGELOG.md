@@ -1,5 +1,34 @@
 # Zmiany
 
+## 1.11.0
+
+**Nowości**
+
+- Uprawnienia stron: kamera, mikrofon, lokalizacja, autoodtwarzanie i wyskakujące okna z decyzją dla każdej strony, listą i cofaniem. Strony, którym wcześniej pozwolono na lokalizację, zapytają jeszcze raz.
+- „Wstecz” działa po ponownym uruchomieniu aplikacji i po przywróceniu zamkniętej karty.
+- Zakładki: foldery, sortowanie oraz import i eksport HTML (Chrome, Firefox).
+- Pełna kopia zapasowa zaszyfrowana hasłem, także z zapisanymi hasłami i historią, oraz codzienna kopia automatyczna do wybranego folderu.
+- Karty: wyszukiwarka, przypinanie, grupy, zaznaczanie wielu i zamykanie dawno nieużywanych.
+- Czytelne ekrany błędów z „Spróbuj ponownie” i zapisaną wcześniej kopią strony.
+- Blokada kart incognito odciskiem palca lub blokadą ekranu. Karty incognito nie są widoczne w ostatnich aplikacjach ani na zrzutach ekranu (można to wyłączyć).
+- Czyszczenie danych z ostatniej godziny, doby albo całości, także dla jednego kontenera.
+- Strony z logowaniem HTTP oraz pobieranie plików tworzonych przez stronę (np. faktur i eksportów, Android 10+).
+
+**Bezpieczeństwo i prywatność**
+
+- Dużo poprawek bezpieczeństwa – zalecamy aktualizację.
+- Hasła są proponowane tylko w obrębie właściwej domeny i nigdy na stronie bez szyfrowania, jeśli zapisano je na szyfrowanej.
+- Pytanie przed otwarciem innej aplikacji, wyraźne ostrzeżenie przy złym certyfikacie i wyróżniona domena w pasku adresu.
+- Adresy stron nie trafiają do podpowiedzi wyszukiwarki, a ikony w hasłach, historii i kartach są tylko z telefonu.
+- Kopia Androida nie zawiera już historii, otwartych kart ani ciasteczek.
+- Incognito wymaga WebView z osobnymi profilami; na starszym jest niedostępne, zamiast dzielić dane ze zwykłymi kartami.
+
+**Poprawki**
+
+- Chwilowy błąd klucza lub uszkodzony plik nie odcina już haseł ani zakładek; nieudany zapis jest widoczny.
+- Pewniejsze wznawianie pobierania i aktualizacji.
+- Mniejsze zużycie pamięci przy wielu kartach; strona, która zatrzymuje przeglądarkę, nie wczytuje się w kółko.
+
 ## 1.9.2
 
 - Obok „Postaw kawę” jest teraz także link PayPal do wsparcia rozwoju.

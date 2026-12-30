@@ -4,13 +4,6 @@ import java.security.SecureRandom
 
 /** Narzędzia menedżera haseł bez zależności od Androida (łatwe do testowania). */
 object PasswordTools {
-    /** Domeny drugiego poziomu, pod którymi rejestruje się serwisy (np. sklep.com.pl). */
-    private val TWO_LEVEL = setOf(
-        "com.pl", "net.pl", "org.pl", "edu.pl", "gov.pl", "info.pl", "biz.pl", "waw.pl",
-        "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "co.nz",
-        "com.br", "com.tr", "co.in", "com.mx", "com.cn", "co.za",
-    )
-
     /** Domena z adresu, bez „www.”, portu i ścieżki. */
     fun hostOf(origin: String): String = origin.trim()
         .substringAfter("://")
@@ -18,7 +11,7 @@ object PasswordTools {
         .substringAfter('@').substringBefore(':')
         .lowercase().removePrefix("www.")
 
-    /** „example.com/login” → „https://example.com”; null dla adresów, które nie są stronami (np. android://). */
+    /** „example.com/login” → „https://example.com” (z portem, gdy nietypowy); null dla adresów, które nie są stronami (np. android://). */
     fun normalizeOrigin(input: String): String? {
         val t = input.trim()
         if (t.isEmpty()) return null
@@ -27,17 +20,29 @@ object PasswordTools {
         if (scheme != "https" && scheme != "http") return null
         val host = hostOf(full)
         if (host.isEmpty() || host.any { it.isWhitespace() }) return null
-        return "$scheme://$host"
+        return "$scheme://$host" + (portOf(full)?.let { ":$it" } ?: "")
+    }
+
+    /** Port z adresu; null, gdy nie podano albo jest domyślny dla protokołu. */
+    private fun portOf(origin: String): Int? = origin.trim().substringAfter("://")
+        .substringBefore('/').substringBefore('?').substringBefore('#').substringAfter('@')
+        .substringAfter(':', "").toIntOrNull()
+        ?.takeIf { it != if (origin.trim().startsWith("http://", ignoreCase = true)) 80 else 443 }
+
+    fun samePort(a: String, b: String): Boolean = portOf(a) == portOf(b)
+
+    /**
+     * Czy login zapisany dla [saved] wolno wpisać na stronie [page]: ta sama domena rejestrowana, bez zejścia
+     * z https na http i ten sam port. Wpisy bez portu (sprzed 1.9.3 port nie był zapisywany) pasują do każdego.
+     */
+    fun canFill(saved: String, page: String): Boolean {
+        if (baseDomain(hostOf(saved)) != baseDomain(hostOf(page))) return false
+        if (saved.startsWith("https://", ignoreCase = true) && !page.startsWith("https://", ignoreCase = true)) return false
+        return portOf(saved) == null || samePort(saved, page)
     }
 
     /** Domena główna: „accounts.google.com” → „google.com”, „a.sklep.com.pl” → „sklep.com.pl”. */
-    fun baseDomain(host: String): String {
-        val h = host.removePrefix("www.")
-        val parts = h.split('.')
-        if (parts.size <= 2 || h.all { it.isDigit() || it == '.' }) return h
-        val last2 = parts.takeLast(2).joinToString(".")
-        return if (last2 in TWO_LEVEL) parts.takeLast(3).joinToString(".") else last2
-    }
+    fun baseDomain(host: String): String = Domains.base(host.removePrefix("www."))
 
     private const val LOWER = "abcdefghijkmnopqrstuvwxyz"
     private const val UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"

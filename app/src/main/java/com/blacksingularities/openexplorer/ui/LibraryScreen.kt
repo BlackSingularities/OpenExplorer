@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,19 +20,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -83,12 +78,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.blacksingularities.openexplorer.browser.DownloadEngine
 import com.blacksingularities.openexplorer.browser.DownloadStatus
 import com.blacksingularities.openexplorer.browser.DownloadTask
-import com.blacksingularities.openexplorer.data.Bookmark
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryScaffold(
+internal fun LibraryScaffold(
     title: String,
     onBack: () -> Unit,
     query: String,
@@ -132,60 +126,25 @@ private fun LibraryScaffold(
 private val LIBRARY_MAX_WIDTH = 760.dp
 
 @Composable
-private fun Empty(text: String, modifier: Modifier) {
+internal fun Empty(text: String, modifier: Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun SiteRow(url: String, title: String, subtitle: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+internal fun SiteRow(url: String, title: String, subtitle: String, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SiteLogo(url, title, 0L, "auto", "", "small", false, Modifier.size(28.dp), RoundedCornerShape(8.dp))
+        SiteLogo(url, title, 0L, "auto", "", "local", false, Modifier.size(28.dp), RoundedCornerShape(8.dp))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(title.ifBlank { url }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         trailing()
-    }
-}
-
-@Composable
-fun BookmarksScreen(state: BrowserState, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<Bookmark?>(null) }
-    LibraryScaffold(stringResource(R.string.library_bookmarks), onBack, query, { query = it }) { m ->
-        val q = query.lowercase()
-        val list = state.store.bookmarks.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.url.lowercase().contains(q) }
-        if (list.isEmpty()) Empty(stringResource(if (q.isEmpty()) R.string.library_bookmarks_empty else R.string.common_nothing_found), m)
-        else LazyColumn(m) {
-            items(list, key = { it.id }) { b ->
-                SiteRow(b.url, b.title, hostOf(b.url), { onOpen(b.url) }) {
-                    IconButton(onClick = { editing = b }) { Icon(Icons.Filled.Edit, stringResource(R.string.common_edit)) }
-                    IconButton(onClick = { state.store.removeBookmark(b.id) }) { Icon(Icons.Filled.Close, stringResource(R.string.common_delete)) }
-                }
-            }
-        }
-    }
-    editing?.let { b ->
-        var title by remember(b) { mutableStateOf(b.title) }
-        var url by remember(b) { mutableStateOf(b.url) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(stringResource(R.string.library_edit_bookmark)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.library_name)) }, singleLine = true)
-                    OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.library_address)) }, singleLine = true)
-                }
-            },
-            confirmButton = { TextButton(onClick = { state.store.saveBookmark(b.copy(title = title, url = normalizeUrl(url))); editing = null }) { Text(stringResource(R.string.common_save)) } },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.common_cancel)) } },
-        )
     }
 }
 
@@ -224,14 +183,7 @@ fun HistoryScreen(state: BrowserState, onBack: () -> Unit, onOpen: (String) -> U
             if (entries.size >= limit) item { LaunchedEffect(limit) { limit += HISTORY_PAGE } }
         }
     }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.library_clear_history_title)) },
-            confirmButton = { TextButton(onClick = { state.clearData(cache = false, cookies = false, history = true, storage = false); confirm = false }) { Text(stringResource(R.string.library_clear)) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.common_cancel)) } },
-        )
-    }
+    if (confirm) ClearDataDialog(state, historyOnly = true) { confirm = false }
 }
 
 private class DownloadItem(val id: Long, val title: String, val status: Int, val done: Long, val total: Long, val uri: String?, val mime: String?)
@@ -358,7 +310,7 @@ private fun DownloadRow(state: BrowserState, t: DownloadTask) {
                     copy(ctx, t.url)
                     state.snack(ctx.getString(R.string.common_address_copied))
                 }, leadingIcon = { Icon(Icons.Filled.Link, null) })
-                if (failed || done) {
+                if ((failed || done) && !t.local) {
                     DropdownMenuItem({ Text(stringResource(R.string.download_again)) }, {
                         menu = false
                         engine.enqueue(t.url, t.fileName, t.mime, t.userAgent, t.referer, t.profile, t.incognito)

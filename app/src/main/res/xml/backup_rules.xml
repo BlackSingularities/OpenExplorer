@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hasła są zaszyfrowane kluczem, który nie opuszcza telefonu – kopia byłaby bezużyteczna. -->
+<!-- Lista dozwolonych: kopiowane jest tylko to, co tu wymieniono. Historia, otwarte karty, ciasteczka
+     i dane stron, ustawienia domen oraz hasła nigdy nie trafiają do kopii Google ani na nowy telefon. -->
 <full-backup-content>
-    <exclude domain="file" path="data/passwords.bin" />
-    <exclude domain="file" path="data/passwords.bin.tmp" />
+    <include domain="sharedpref" path="settings.xml" />
+    <include domain="file" path="data/tiles.json" />
+    <include domain="file" path="data/bookmarks.json" />
+    <include domain="file" path="data/containers.json" />
+    <include domain="file" path="tile-icons" />
+    <include domain="file" path="wallpaper.jpg" />
 </full-backup-content>

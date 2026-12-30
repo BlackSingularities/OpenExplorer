@@ -1,5 +1,7 @@
 package com.blacksingularities.openexplorer.browser
 
+import com.blacksingularities.openexplorer.data.Domains
+
 /**
  * Reguły w formacie Adblock Plus / uBlock Origin (EasyList, EasyPrivacy, Polskie Filtry).
  * Czyste funkcje bez Androida – testowane w FilterEngineTest.
@@ -571,20 +573,8 @@ class FilterEngine private constructor(b: Builder) {
             return if (colon > s) s to colon else -1 to -1
         }
 
-        private val SECOND_LEVEL = setOf("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "mil", "nom", "info", "biz", "waw")
-
-        /** Przybliżona domena rejestrowana (bez pełnej Public Suffix List): ostatnie dwie części, trzy dla „com.pl”, „co.uk” itp. */
-        fun baseDomain(host: String): String {
-            val last = host.lastIndexOf('.')
-            if (last <= 0 || host.all { it.isDigit() || it == '.' }) return host
-            val second = host.lastIndexOf('.', last - 1)
-            if (second < 0) return host
-            if (host.length - last - 1 == 2 && host.substring(second + 1, last) in SECOND_LEVEL) {
-                val third = host.lastIndexOf('.', second - 1)
-                return if (third < 0) host else host.substring(third + 1)
-            }
-            return host.substring(second + 1)
-        }
+        /** Domena rejestrowana według Public Suffix List. */
+        fun baseDomain(host: String): String = Domains.base(host)
 
         /** Selektory w kawałkach po [CHUNK] – nieznany przeglądarce selektor wyłącza tylko swój kawałek. */
         internal fun css(selectors: Collection<String>): String {

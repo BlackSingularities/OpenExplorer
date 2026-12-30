@@ -73,6 +73,7 @@ class PasswordBridge(
         val host = origin.host?.lowercase()?.removePrefix("www.")
         if ((scheme != "https" && scheme != "http") || host.isNullOrEmpty()) return
         val o = runCatching { JSONObject(data) }.getOrNull() ?: return
+        val page = PasswordTools.normalizeOrigin(origin.toString()) ?: return
         tab.passReply = reply
         tab.passHost = host
         tab.passScheme = scheme
@@ -88,18 +89,18 @@ class PasswordBridge(
             "form" -> {
                 if (!settings.passwordManager) return
                 if (o.optBoolean("nw") && tab.id == browser.currentId) newPasswordTab = tab.id
-                offerLogin(tab, host, scheme)
+                offerLogin(tab, host, page)
             }
             "user" -> o.optString("v").takeIf { it.isNotBlank() }?.let { recentUser[host] = it.take(200) to System.currentTimeMillis() }
-            "submit" -> onSubmitLogin(tab, host, "$scheme://$host", o.optString("u").trim(), o.optString("p"))
+            "submit" -> onSubmitLogin(tab, host, page, o.optString("u").trim(), o.optString("p"))
         }
     }
 
-    private fun offerLogin(tab: Tab, host: String, scheme: String) {
-        val list = passwords.forHost(host)
+    private fun offerLogin(tab: Tab, host: String, page: String) {
+        val list = passwords.forHost(host).filter { PasswordTools.canFill(it.origin, page) }
         if (list.isEmpty()) return
-        val exact = list.filter { it.host == host }
-        if (settings.passwordAutofill && !settings.passwordAuthFill && scheme == "https" && exact.size == 1 && !tab.autoFilled) {
+        val exact = list.filter { it.host == host && PasswordTools.samePort(it.origin, page) }
+        if (settings.passwordAutofill && !settings.passwordAuthFill && page.startsWith("https://") && !tab.certError && exact.size == 1 && !tab.autoFilled) {
             sendFill(tab, exact[0])
             return
         }
@@ -118,7 +119,8 @@ class PasswordBridge(
         val reply = tab.passReply ?: return
         // Strona mogła się w międzyczasie zmienić – hasło trafia tylko do domeny, dla której je zapisano.
         val pageHost = tab.webView?.url?.let { Uri.parse(it).host?.lowercase()?.removePrefix("www.") }
-        if (pageHost == null || pageHost != tab.passHost || PasswordTools.baseDomain(pageHost) != PasswordTools.baseDomain(c.host)) return
+        val page = tab.webView?.url?.let { PasswordTools.normalizeOrigin(it) }
+        if (pageHost == null || page == null || pageHost != tab.passHost || !PasswordTools.canFill(c.origin, page)) return
         reply.postMessage(JSONObject().put("t", "fill").put("u", c.username).put("p", c.password).toString())
         tab.autoFilled = true
         passwords.markUsed(c.id)
@@ -132,12 +134,12 @@ class PasswordBridge(
     }
 
     private fun onSubmitLogin(tab: Tab, host: String, origin: String, user: String, password: String) {
-        if (!settings.passwordManager || !settings.offerSavePasswords || tab.incognito || password.isEmpty()) return
+        if (!settings.passwordManager || !settings.offerSavePasswords || tab.incognito || password.isEmpty() || passwords.locked) return
         if (passwords.isNever(host)) return
         val username = user.ifEmpty {
             recentUser[host]?.takeIf { System.currentTimeMillis() - it.second < 10 * 60_000L }?.first.orEmpty()
         }
-        val existing = passwords.find(host, username)
+        val existing = passwords.find(origin, username)
             ?: if (username.isEmpty()) passwords.forHost(host).singleOrNull { it.host == host } else null
         if (existing != null && existing.password == password) {
             passwords.markUsed(existing.id)
@@ -151,9 +153,10 @@ class PasswordBridge(
     fun savePassword(prompt: SavePrompt, username: String, password: String) {
         savePrompt = null
         val existing = prompt.existing
-        if (existing != null && existing.username == username) passwords.save(existing.copy(password = password))
-        else passwords.upsert(prompt.origin, username, password)
-        browser.snack(browser.str(if (existing != null) R.string.passwords_updated else R.string.passwords_saved))
+        // Potwierdzenie dopiero po udanym zapisie na dysku; o błędzie informuje BrowserState.
+        val saved = { browser.snack(browser.str(if (existing != null) R.string.passwords_updated else R.string.passwords_saved)) }
+        if (existing != null && existing.username == username) passwords.save(existing.copy(password = password), saved)
+        else passwords.upsert(prompt.origin, username, password, saved)
     }
 
     fun neverSave(prompt: SavePrompt) {

@@ -1,0 +1,8 @@
+• Site permissions you can review and undo.
+• Bookmark folders, HTML import and export.
+• Full password-encrypted backup, also automatic.
+• Tabs: search, pinning, groups, multi-select.
+• Fingerprint lock for incognito tabs.
+• Back works after restarting the app.
+• Clear error screens, clear data by time range.
+• Many security and stability fixes.
