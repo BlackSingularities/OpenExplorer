@@ -111,7 +111,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Nowoczesne API WebView: profile (incognito), ciemne strony.
     implementation("androidx.webkit:webkit:1.14.0")
