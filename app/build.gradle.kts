@@ -105,9 +105,9 @@ ksp {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.01.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
 
-    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
@@ -115,7 +115,7 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Nowoczesne API WebView: profile (incognito), ciemne strony.
     implementation("androidx.webkit:webkit:1.14.0")
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
     // Logo stron na kafelkach.
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Public Suffix List (granice domen); tę samą wersję i tak dołącza Coil.
@@ -123,11 +123,11 @@ dependencies {
     // Kody QR adresów stron.
     implementation("com.google.zxing:core:3.5.3")
     // Sprawdzanie i pobieranie aktualizacji w tle.
-    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Historia przeglądania w bazie SQLite.
-    implementation("androidx.room:room-runtime:2.8.4")
-    implementation("androidx.room:room-ktx:2.8.4")
-    ksp("androidx.room:room-compiler:2.8.4")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
 
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
